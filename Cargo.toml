@@ -13,3 +13,7 @@ json = ["dep:serde", "dep:serde_json"]
 [dependencies]
 serde = { version = "1", default-features = false, features = ["alloc", "derive"], optional = true }
 serde_json = { version = "1", default-features = false, features = ["alloc"], optional = true }
+
+[workspace]
+members = ["hopg-cli"]
+resolver = "3"

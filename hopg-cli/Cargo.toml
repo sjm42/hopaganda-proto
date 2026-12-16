@@ -1,0 +1,11 @@
+[package]
+name = "hopg-cli"
+version = "0.1.0"
+license = "MIT"
+edition = "2024"
+publish = false
+
+[dependencies]
+hopaganda-proto = { path = "..", features = ["json"] }
+serde_json = "1"
+serde = { version = "1", features = ["derive"] }

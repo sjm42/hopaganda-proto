@@ -3,7 +3,7 @@
 Hopaganda distributes short announcements and guest Wi-Fi information to signs. Enter the network name and password once. A relay renders the instructions and QR code locally, and each sign picks up the latest image when it wakes.
 
 **Unreleased.** The portable Rust 2024 library implements the first [v1 subset](docs/protocol.md).
-It uses `no_std` with `alloc` and has no default dependencies. The CLI and firmware integrations are future work.
+It uses `no_std` with `alloc` and has no default dependencies. The separate Linux client is [hopg-cli](hopg-cli/README.md).
 
 ## Using the library
 

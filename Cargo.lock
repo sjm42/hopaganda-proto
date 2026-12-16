@@ -11,6 +11,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hopg-cli"
+version = "0.1.0"
+dependencies = [
+ "hopaganda-proto",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "itoa"
 version = "1.0.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
