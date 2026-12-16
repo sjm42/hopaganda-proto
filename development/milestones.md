@@ -4,7 +4,7 @@ Release numbers below describe a proposed **relay** sequence. Repositories relea
 
 ## Before implementation
 
-- [ ] Independently review the cross-repository design, privacy boundaries and proposed byte assignments.
+- [x] Independently review the cross-repository design, privacy boundaries and proposed byte assignments.
 - [x] Resolve conflicting interpretations in the authoritative document and record the commit before dependent work.
 - [x] Implement the portable protocol first. Verify exact byte vectors and malformed input on Linux. Keep CLI, optional JSON and later crypto out of the minimal dependency graph.
 
