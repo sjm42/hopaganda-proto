@@ -1,10 +1,11 @@
 # Application protocol
 
-**Draft v1 for review.** The state semantics are agreed. The numerical assignments, byte order within the example schema, initial limits and vectors below are proposed for the first implementation. Verify them against independently encoded fixtures before declaring interoperability. No release has established a wire ABI.
+**Unreleased v1.** The portable implementation covers the subset below. The six reference vectors
+match the Linux tests. Rich layouts and later categories remain proposals. No release has established a wire ABI.
 
 ## First portable implementation
 
-Implement categories 0–2 with PlainText (ID 1, revision 1), RemoveOverride and Blank. The assigned numbers below
+The library implements categories 0–2 with PlainText (ID 1, revision 1), RemoveOverride and Blank. The assigned numbers below
 are the development checkpoint for this subset. Keep rich templates and other categories reserved. The strict
 decoder rejects unsupported template ID/revision pairs. A future pending store may preserve a complete bounded
 record separately. Never treat a malformed known template as an opaque success.
@@ -68,7 +69,7 @@ For standalone inputs, topic and target must agree. An upstream publisher's revi
 
 ## Reports and heartbeats
 
-Proposed minimal wire bodies for the CLI and initial telemetry. Expand under version control once the portable library exists.
+Initial wire bodies for reports and telemetry. Version any incompatible extensions.
 
 | Category | Ordered fields |
 |---|---|
@@ -81,7 +82,7 @@ Extend with capabilities, refresh reason and telemetry before enabling external 
 
 ## Reference vectors
 
-These are hand-derived examples for the proposed schema. Spaces separate bytes. Relay ID `001122334455`, initial version 1. The first example sets the relay default to `Hi` at revision 1 without a timestamp.
+These hand-derived examples are the [binary test fixtures](../tests/wire.rs). Spaces separate bytes. Relay ID `001122334455`, initial version 1. The first example sets the relay default to `Hi` at revision 1 without a timestamp.
 
 | Meaning | Hex bytes |
 |---|---|
@@ -94,7 +95,7 @@ These are hand-derived examples for the proposed schema. Spaces separate bytes. 
 
 The first vector maps to this full-record JSON form. Use the same shape for control operations with
 `"operation": "remove_override"` or `"operation": "blank"` and omit both template fields and `values`.
-Use exactly one target key, `relay` or `display`. An absent or null timestamp means unknown.
+Use JSON objects, reject duplicate and unknown fields and use exactly one target key, `relay` or `display`. An absent or null timestamp means unknown.
 The standalone REST editor and MQTT `/set/json` submit authoring data instead. Their adapter supplies the
 target from the route and the local authority assigns revision and timestamp. A partial editor request is
 never a complete wire record.

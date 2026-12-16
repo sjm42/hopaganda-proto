@@ -1,12 +1,23 @@
 # Development plan and acceptance
 
-All implementation boxes start open. Release numbers below describe a proposed **relay** sequence. Repositories release independently. Hardware observations made with vendor firmware are not Hopaganda test results.
+Release numbers below describe a proposed **relay** sequence. Repositories release independently. Hardware observations made with vendor firmware are not Hopaganda test results.
 
 ## Before implementation
 
 - [ ] Independently review the cross-repository design, privacy boundaries and proposed byte assignments.
-- [ ] Resolve conflicting interpretations in the authoritative document and record the commit before dependent work.
-- [ ] Implement the portable protocol first. Verify exact byte vectors and malformed input on Linux. Keep CLI, optional JSON and later crypto out of the minimal dependency graph.
+- [x] Resolve conflicting interpretations in the authoritative document and record the commit before dependent work.
+- [x] Implement the portable protocol first. Verify exact byte vectors and malformed input on Linux. Keep CLI, optional JSON and later crypto out of the minimal dependency graph.
+
+The [wire](../docs/protocol.md) and [MQTT](../docs/mqtt.md) checkpoint is
+`8edf22255088087cee17b2dda7ab106e7ff4e1e02958f27fbef4da51aad75992`. The implementation pass compared
+relay REST and persistence, renderer inputs, display acknowledgements and managed authority with the shared
+specifications. Only the relay assigns standalone revisions. Public reports omit input data, and full backups
+remain a separate privileged operation. A retained replay after a REST edit must preserve the edit. A failed
+write must preserve both the previous state and its source bookkeeping.
+
+The six hand-derived vectors matched an independent Python encoding and the Linux codec tests. A separate
+read-only design review remains open. Persistence, broker behavior and physical delivery still require their
+own integration tests.
 
 ## Relay 0.1.0 · standalone Wi-Fi and diagnostics
 

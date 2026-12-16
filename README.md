@@ -2,7 +2,37 @@
 
 Hopaganda distributes short announcements and guest Wi-Fi information to signs. Enter the network name and password once. A relay renders the instructions and QR code locally, and each sign picks up the latest image when it wakes.
 
-**Design stage.** This repository holds the cross-component specifications. No crate, CLI or protocol version has shipped. The first implementation target is a portable Rust library plus `hopg-cli`. The first physical demonstration uses the relay's OLED for text.
+**Unreleased.** The portable Rust 2024 library implements the first [v1 subset](docs/protocol.md).
+It uses `no_std` with `alloc` and has no default dependencies. The CLI and firmware integrations are future work.
+
+## Using the library
+
+Add `hopaganda-proto = { path = "../hopaganda-proto" }` under `[dependencies]` in a sibling checkout.
+Use `encode`, `encoded_len` and `decode` for one complete Postcard application record. The codec
+implements the specified subset directly. It borrows plain text on decode and checks the 4,096-byte
+record cap before allocating on encode. Use `decode_content` to check a route's expected target.
+The `json` feature adds `json::encode` and `json::decode` for full content records.
+
+The `state` module compares validated submissions. The caller authenticates and authorizes the sender,
+looks up the last fingerprint per exact topic, assigns standalone revisions and persists changes before
+acknowledging them. Keep payloads and fingerprints out of public diagnostics.
+
+## Local verification
+
+Run on stable Rust from this directory. The tests read the published fixtures from the wire specification.
+
+```sh
+cargo test --workspace
+cargo test --workspace --all-features
+cargo check -p hopaganda-proto --no-default-features
+cargo tree --no-default-features
+cargo fmt --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+```
+
+With a bare-metal target installed, also run
+`cargo check --target thumbv7em-none-eabihf --no-default-features`.
+This library has no flashable image. The first physical demonstration will use the relay's OLED for text.
 
 ## Find the right document
 

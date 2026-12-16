@@ -1,0 +1,15 @@
+[package]
+name = "hopaganda-proto"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Portable Hopaganda application records and acceptance rules"
+publish = false
+
+[features]
+default = []
+json = ["dep:serde", "dep:serde_json"]
+
+[dependencies]
+serde = { version = "1", default-features = false, features = ["alloc", "derive"], optional = true }
+serde_json = { version = "1", default-features = false, features = ["alloc"], optional = true }
