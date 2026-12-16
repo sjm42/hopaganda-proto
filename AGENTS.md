@@ -2,6 +2,16 @@
 
 This repository is at the documentation stage. Build commands below are future checks. Read the current [milestone](development/milestones.md) before implementation. Follow the [shared workflow](development/collaboration.md) and [review checklist](development/review.md). Offline, find the shared guides under the sibling `hopaganda-proto/development/` directory.
 
+## Firmware requirements
+
+- Write the entire Hopaganda firmware application in Rust, including startup, board drivers and hardware adapters.
+  Do not write, generate or add C or C++ source, headers, shims or custom native ESP-IDF components.
+- Define a Rust `fn main()` for each firmware binary and build it with Cargo. For ESP-IDF builds, use `esp-idf-sys` with
+  `binstart` and use `embuild` in `build.rs` to propagate the SDK configuration and linker arguments. Use the standard
+  SDK and bootloader through this build flow.
+- Prefer the high-level `esp-idf-svc` and HAL APIs. Use Rust SDK bindings when those APIs lack an operation. Keep
+  ESP-IDF dependencies in the firmware crates.
+
 ## Ownership and checks
 
 Own shared state semantics, Postcard layout, exact fixtures and transport mappings. Read [architecture](docs/architecture.md), [wire specification](docs/protocol.md) and [MQTT](docs/mqtt.md) first. Coordinate interface changes with all consumers. Never reuse wire indices. Distinguish draft assignments from verified bytes.

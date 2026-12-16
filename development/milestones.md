@@ -2,6 +2,8 @@
 
 Release numbers below describe a proposed **relay** sequence. Repositories release independently. Hardware observations made with vendor firmware are not Hopaganda test results.
 
+The [firmware requirements](collaboration.md#firmware-requirements) apply to every firmware milestone.
+
 ## Before implementation
 
 - [x] Independently review the cross-repository design, privacy boundaries and proposed byte assignments.

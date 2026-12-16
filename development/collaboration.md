@@ -2,6 +2,16 @@
 
 Use a common parent with `hopaganda-proto`, `hopaganda-relay`, `hopaganda-render`, `hopaganda-display` and `hopaganda-politburo` side by side. Keep portable work on stable Rust and ESP-specific tooling in firmware checkouts. Use local path dependencies initially. Record exact sibling commits at handover. Pin coordinated releases when distributions need reproducibility.
 
+## Firmware requirements
+
+- Write the entire Hopaganda firmware application in Rust, including startup, board drivers and hardware adapters.
+  Do not write, generate or add C or C++ source, headers, shims or custom native ESP-IDF components.
+- Define a Rust `fn main()` for each firmware binary and build it with Cargo. For ESP-IDF builds, use `esp-idf-sys` with
+  `binstart` and use `embuild` in `build.rs` to propagate the SDK configuration and linker arguments. Use the standard
+  SDK and bootloader through this build flow.
+- Prefer the high-level `esp-idf-svc` and HAL APIs. Use Rust SDK bindings when those APIs lack an operation. Keep
+  ESP-IDF dependencies in the firmware crates.
+
 ## Two-terminal workflow
 
 1. Start the coordinator in the protocol checkout. Give the documentation pass one writer across all five checkouts. Read each repository's `AGENTS.md` explicitly when crossing boundaries. The root `CLAUDE.md` files import that same file. Do not fork the rules.

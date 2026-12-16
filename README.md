@@ -1,5 +1,7 @@
 # Hopaganda protocol
 
+<img src="images/hopaganda-logo.png" alt="Hopaganda logo" width="420">
+
 Hopaganda distributes short announcements and guest Wi-Fi information to signs. Enter the network name and password once. A relay renders the instructions and QR code locally, and each sign picks up the latest image when it wakes.
 
 **Unreleased.** The portable Rust 2024 library implements the first [v1 subset](docs/protocol.md).
