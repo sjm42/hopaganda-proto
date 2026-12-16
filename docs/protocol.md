@@ -2,6 +2,18 @@
 
 **Draft v1 for review.** The state semantics are agreed. The numerical assignments, byte order within the example schema, initial limits and vectors below are proposed for the first implementation. Verify them against independently encoded fixtures before declaring interoperability. No release has established a wire ABI.
 
+## First portable implementation
+
+Implement categories 0–2 with PlainText (ID 1, revision 1), RemoveOverride and Blank. The assigned numbers below
+are the development checkpoint for this subset. Keep rich templates and other categories reserved. The strict
+decoder rejects unsupported template ID/revision pairs. A future pending store may preserve a complete bounded
+record separately. Never treat a malformed known template as an opaque success.
+
+Use shortest varints, including for string lengths. Reject overlong and overflowing values. The maximum complete
+application record is 4,096 bytes on both encode and decode. Compare validated records byte-for-byte at equal
+managed revisions, including the optional timestamp. For standalone no-op detection compare the target and
+operation with all typed values, excluding revision and timestamp. Preserve literal UTF-8 bytes.
+
 ## Boundaries
 
 ```text
@@ -63,7 +75,7 @@ Proposed minimal wire bodies for the CLI and initial telemetry. Expand under ver
 | Report | reporting relay ID (6 bytes), target (as above), revision (u64), result (enum index) |
 | Heartbeat | relay ID (6 bytes), uptime seconds (u64), optional RSSI in dBm (i8), enrolled count (u16) |
 
-Report result indices are 0 accepted, 1 transferred, 2 applied, 3 rejected, 4 pending template, 5 render failed. A rejection with no trustworthy target or revision is a local diagnostic. Never acknowledge unauthenticated data. A relay-default report acknowledges durable acceptance only. Separate report topics or a complete status snapshot must preserve the last applied revision across later acceptances.
+Report result indices are 0 accepted, 1 transferred, 2 applied, 3 rejected, 4 pending template, 5 render failed. A rejection with no trustworthy target or revision is a local diagnostic. Never acknowledge unauthenticated data. A relay-default report acknowledges durable acceptance only (result 0, reporting ID equal to the target ID). Report revisions must be positive. Separate report topics or a complete status snapshot must preserve the last applied revision across later acceptances.
 
 Extend with capabilities, refresh reason and telemetry before enabling external displays. Use integer seconds, millivolts, signed dBm, percent and explicitly scaled integer quantities. Configuration has its own persistent revision. Device identity is six raw bytes, API/topic spelling is twelve lowercase hexadecimal digits, with leading zeros preserved.
 
@@ -80,7 +92,12 @@ These are hand-derived examples for the proposed schema. Spaces separate bytes. 
 | Relay accepted first example | `01 01 00 11 22 33 44 55 00 00 11 22 33 44 55 01 00` |
 | Heartbeat, uptime 300 s, RSSI −55, zero signs | `01 02 00 11 22 33 44 55 ac 02 01 c9 00` |
 
-The first vector maps to this proposed human-readable CLI form. The REST editor may omit authority-assigned fields.
+The first vector maps to this full-record JSON form. Use the same shape for control operations with
+`"operation": "remove_override"` or `"operation": "blank"` and omit both template fields and `values`.
+Use exactly one target key, `relay` or `display`. An absent or null timestamp means unknown.
+The standalone REST editor and MQTT `/set/json` submit authoring data instead. Their adapter supplies the
+target from the route and the local authority assigns revision and timestamp. A partial editor request is
+never a complete wire record.
 
 ```json
 {
@@ -101,7 +118,7 @@ Decode every vector and compare re-encoded bytes. Test truncated tails, a traili
 ## Limits and failure behaviour
 
 - Aim for **128 bytes including the application header**, before protection and framing. Report encoded size to authors. There is no 128-byte Wi-Fi rejection rule. See [radio limits](lora.md).
-- Proposed Wi-Fi hard cap is 4,096 encoded application bytes. Advertise the actual limit. Bound outer transport and protected lengths separately. Initial editor defaults are 16 KiB HTTP JSON, 4,096 bytes per decoded string and 64 pairs per list, still subject to the total encoded limit. Check lengths before allocation, including after unescaping. Reject nested or oversized collections. Backup, OTA and BLE frame limits are separate.
+- The initial Wi-Fi hard cap is 4,096 encoded application bytes. Advertise the actual limit. Bound outer transport and protected lengths separately. Initial editor defaults are 16 KiB HTTP JSON, 4,096 bytes per decoded string and 64 pairs per list, still subject to the total encoded limit. Check lengths before allocation, including after unescaping. Reject nested or oversized collections. Backup, OTA and BLE frame limits are separate.
 - Validate sender privileges, version, target, limits and structure before replacing durable content. Ignore lower managed revisions. A repeat with identical bytes is idempotent. Equal revision with conflicting content is an error. Re-report current state when useful.
 - New valid desired content may be pending while the previous successful state remains visible. Report why. Keep the last usable directive where necessary, never a rendered frame cache. On rendering failure do not advertise the failed revision as applied.
 - For logical equality exclude delivery metadata. Include all visible values. A changed template, asset set, orientation, configuration or renderer can invalidate output without a content change. Pixel equality is defined in [rendering](rendering.md).

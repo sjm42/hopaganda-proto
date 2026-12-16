@@ -24,14 +24,19 @@ All rows are relative to the root. Desired content and settings travel toward th
 | `relay/R/config`, `display/D/config` | Versioned settings, later | 1 | Yes |
 | `relay/R/command` | Authorized one-time management, later | 1 | No |
 
-Use JSON for standalone status and telemetry. Use typed Postcard messages for managed data inside the negotiated protection profile. Broker-generated availability is advisory. Never use it to authenticate a device. In managed operation Politburo expands shared assignments into effective per-display states. A default is for inheritance, never a competing per-display override. The broker grants the assigned relay or designated bridge only its necessary topics.
+Use JSON for standalone status and telemetry. For standalone `reported` and `progress` use the binary Postcard
+Report with the relay-assigned revision. For example, publisher revision 100 accepted as local revision 7 is
+reported as 7. A no-op keeps 7. An unassigned rejection is a local diagnostic. Never echo submitted content,
+source fingerprints or credentials in reports or public status.
+
+Use typed Postcard messages for managed data inside the negotiated protection profile. Broker-generated availability is advisory. Never use it to authenticate a device. In managed operation Politburo expands shared assignments into effective per-display states. A default is for inheritance, never a competing per-display override. The broker grants the assigned relay or designated bridge only its necessary topics.
 
 ## Standalone acceptance
 
 For example, `hopaganda/v1/relay/001122334455/set/text` can receive `# Welcome` followed by a newline and a visitor message. The JSON suffix takes the REST content body. The unsuffixed topic takes [Postcard](protocol.md). All three enter the same content manager.
 
 1. Bound, authenticate as applicable, validate, and normalize the input. Reject mismatched targets. Unknown display IDs do not implicitly enroll. Keep one effective desired state per target.
-2. Keep the last accepted source fingerprint **per exact topic** across reboot. Include the input format. For a retained delivery matching that fingerprint, ignore the replay, even after a later REST edit. Use stable publication revisions where available. Do not compare independent publisher revisions with local revisions.
+2. Keep the last accepted source fingerprint **per exact topic** across reboot. The key includes the root, target and input format suffix. Compare exact original payload bytes (including any source revision), or a stable collision-resistant digest of those bytes. Treat persisted fingerprints as private input state. Do not use the normalized local directive as the fingerprint. For a retained delivery matching that fingerprint, ignore the replay, even after a later REST edit. Use stable publication revisions where available. Do not compare independent publisher revisions with local revisions.
 3. Process fresh live publications in arrival order, including a deliberate repeat after an intervening edit. Identical current logical content costs no new content revision. Update changed input bookkeeping as needed. Commit source state and desired state consistently before reporting success.
 4. Distinct unseen retained inputs after an outage are resolved in arrival order. Cross-topic publication chronology cannot be recovered. A publisher that needs ordering should use one authoritative topic. A zero-byte retained publish removes a broker record. It never means blank or remove override.
 
