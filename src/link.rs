@@ -40,6 +40,7 @@ const CURRENT: u8 = 3;
 const CHUNK: u8 = 4;
 const ACK: u8 = 5;
 const FIRMWARE_OFFER: u8 = 6;
+const FIRMWARE_BUILD_OFFER: u8 = 7;
 
 /// Service data that a relay advertises under [`SERVICE_UUID`]: link version, then flags.
 pub fn advertisement(enrolling: bool) -> [u8; 2] {
@@ -89,6 +90,9 @@ pub struct Hello<'a> {
     pub start: Start,
     /// How strongly the display receives the relay on this link, in dBm (−127 to +20), so the relay sees both ends.
     pub relay_rssi_dbm: Option<i8>,
+    /// The ELF SHA-256 in the running image's application descriptor: a new value for every build, whatever its
+    /// version. Displays before this field end their `Hello` without it, which decodes as `None`.
+    pub build: Option<[u8; 32]>,
 }
 
 /// Received signal strengths a BLE controller reports; 127 means unavailable.
@@ -155,11 +159,19 @@ pub enum Response<'a> {
 
 /// A display firmware package the relay holds: the version inside, the package length and its SHA-256. The package
 /// format is in [`crate::firmware`].
+///
+/// Without a build this encodes as tag 6, which every display reads. With one it encodes as tag 7, which the relay
+/// sends only to displays that report their own build in `Hello`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FirmwareOffer<'a> {
     pub version: &'a str,
     pub bytes: u32,
     pub digest: [u8; 32],
+    /// The ELF SHA-256 of the image inside, as in [`Hello::build`].
+    pub build: Option<[u8; 32]>,
+    /// Development: take this package whenever the running build differs, even if its version is not newer. Needs a
+    /// build.
+    pub force: bool,
 }
 
 /// A frame the relay wants the display to hold: the frame contract's parameters and its zlib stream length.
@@ -268,6 +280,13 @@ pub fn encode_request(request: &Request<'_>) -> Result<Vec<u8>, Error> {
                 Some(dbm) if RSSI_DBM.contains(&dbm) => emit(&[1, dbm as u8]),
                 Some(_) => return Err(Error::InvalidTag),
             }
+            match hello.build {
+                None => emit(&[0]),
+                Some(build) => {
+                    emit(&[1]);
+                    emit(&build);
+                }
+            }
         }
         Request::Sync => emit(&[SYNC]),
         Request::Fetch { revision, offset } => {
@@ -342,10 +361,18 @@ pub fn encode_response(response: &Response<'_>) -> Result<Vec<u8>, Error> {
             if !valid_firmware(offer) {
                 return Err(Error::InvalidTag);
             }
-            emit(&[FIRMWARE_OFFER]);
+            emit(&[if offer.build.is_some() {
+                FIRMWARE_BUILD_OFFER
+            } else {
+                FIRMWARE_OFFER
+            }]);
             text(offer.version, MAX_FIRMWARE_BYTES, emit)?;
             varint(offer.bytes.into(), emit);
             emit(&offer.digest);
+            if let Some(build) = offer.build {
+                emit(&build);
+                emit(&[offer.force as u8]);
+            }
         }
     }
     finish(output)
@@ -356,6 +383,7 @@ fn valid_firmware(offer: &FirmwareOffer<'_>) -> bool {
         && offer.version.len() <= MAX_FIRMWARE_BYTES
         && offer.bytes != 0
         && offer.bytes <= crate::firmware::MAX_PACKAGE_BYTES
+        && (offer.build.is_some() || !offer.force)
 }
 
 fn valid_offer(offer: &FrameOffer) -> bool {
@@ -485,6 +513,14 @@ impl<'a> Reader<'a> {
         } else {
             None
         };
+        // A display before the build field ends here.
+        let build = if !r.0.is_empty() && r.present()? {
+            let (build, rest) = r.0.split_first_chunk().ok_or(Error::Truncated)?;
+            r.0 = rest;
+            Some(*build)
+        } else {
+            None
+        };
         Ok(Hello {
             display,
             model,
@@ -498,6 +534,7 @@ impl<'a> Reader<'a> {
             battery_mv,
             start,
             relay_rssi_dbm,
+            build,
         })
     }
 }
@@ -552,15 +589,28 @@ pub fn decode_response(bytes: &[u8]) -> Result<Response<'_>, Error> {
             Response::Chunk { offset, data }
         }
         ACK => Response::Ack,
-        FIRMWARE_OFFER => {
+        tag @ (FIRMWARE_OFFER | FIRMWARE_BUILD_OFFER) => {
             let version = r.text(MAX_FIRMWARE_BYTES)?;
             let bytes = r.u32()?;
             let (digest, rest) = r.0.split_first_chunk().ok_or(Error::Truncated)?;
             r.0 = rest;
+            let (mut build, mut force) = (None, false);
+            if tag == FIRMWARE_BUILD_OFFER {
+                let (hash, rest) = r.0.split_first_chunk().ok_or(Error::Truncated)?;
+                r.0 = rest;
+                build = Some(*hash);
+                force = match r.byte()? {
+                    0 => false,
+                    1 => true,
+                    _ => return Err(Error::InvalidTag),
+                };
+            }
             let offer = FirmwareOffer {
                 version,
                 bytes,
                 digest: *digest,
+                build,
+                force,
             };
             if !valid_firmware(&offer) {
                 return Err(Error::InvalidTag);

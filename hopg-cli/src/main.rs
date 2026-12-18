@@ -234,8 +234,11 @@ fn run() -> Result<()> {
             let packed = pack_firmware(&image, model)?;
             std::fs::write(package, &packed)?;
             let (_, version) = wire::firmware::app_descriptor(&image).ok_or("no application descriptor")?;
+            let build = wire::firmware::app_build(&image).map_or("unknown".into(), |b| {
+                b[..4].iter().map(|x| format!("{x:02x}")).collect::<String>()
+            });
             println!(
-                "{package}: {model} firmware {version}, {} image bytes packed into {} ({:.0} %)",
+                "{package}: {model} firmware {version} build {build}, {} image bytes packed into {} ({:.0} %)",
                 image.len(),
                 packed.len(),
                 packed.len() as f64 * 100.0 / image.len() as f64

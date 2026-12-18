@@ -186,19 +186,40 @@ pub fn encode_header(
     Ok(out)
 }
 
+// The image header (24 bytes) and the first segment header (8) precede the application descriptor.
+const DESCRIPTOR: usize = 32;
+const DESCRIPTOR_MAGIC: u32 = 0xabcd_5432;
+/// Where the ELF SHA-256 sits in the descriptor, after magic, secure version, two reserved words, version, project
+/// name, time, date and IDF version.
+const ELF_SHA256: usize = 144;
+/// Image bytes needed to read [`app_build`]: inflate at least this much of the first block.
+pub const APP_BUILD_END: usize = DESCRIPTOR + ELF_SHA256 + 32;
+
+fn has_descriptor(image: &[u8]) -> bool {
+    image.first() == Some(&0xe9)
+        && image
+            .get(DESCRIPTOR..DESCRIPTOR + 4)
+            .is_some_and(|m| u32::from_le_bytes([m[0], m[1], m[2], m[3]]) == DESCRIPTOR_MAGIC)
+}
+
+/// The build identity of an image: the ELF SHA-256 its application descriptor carries, as `Hello::build` reports it.
+/// `None` without a descriptor or when the build tool left the field zero.
+pub fn app_build(image: &[u8]) -> Option<[u8; 32]> {
+    if !has_descriptor(image) {
+        return None;
+    }
+    let build: [u8; 32] = *image.get(DESCRIPTOR + ELF_SHA256..APP_BUILD_END)?.first_chunk()?;
+    (build != [0; 32]).then_some(build)
+}
+
 /// Project name and version from the ESP-IDF application descriptor at the start of an image, when present.
 pub fn app_descriptor(image: &[u8]) -> Option<(&str, &str)> {
-    // The image header (24 bytes) and the first segment header (8) precede the descriptor.
-    const DESCRIPTOR: usize = 32;
-    const DESCRIPTOR_MAGIC: u32 = 0xabcd_5432;
     let text = |at: usize| {
         let field = image.get(DESCRIPTOR + at..DESCRIPTOR + at + 32)?;
         let end = field.iter().position(|&b| b == 0)?;
         str::from_utf8(&field[..end]).ok().filter(|t| !t.is_empty())
     };
-    let magic = image.get(DESCRIPTOR..DESCRIPTOR + 4)?;
-    if image.first() != Some(&0xe9) || u32::from_le_bytes([magic[0], magic[1], magic[2], magic[3]]) != DESCRIPTOR_MAGIC
-    {
+    if !has_descriptor(image) {
         return None;
     }
     Some((text(48)?, text(16)?))

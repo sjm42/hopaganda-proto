@@ -2,7 +2,7 @@
 //! Hand-built package headers. Do not regenerate them with the encoder under test.
 use hopaganda_proto::{
     Error,
-    firmware::{BLOCK_BYTES, Header, app_descriptor, block_count, encode_header},
+    firmware::{APP_BUILD_END, BLOCK_BYTES, Header, app_build, app_descriptor, block_count, encode_header},
 };
 
 fn hex(text: &str) -> Vec<u8> {
@@ -92,7 +92,14 @@ fn descriptor_from_image() {
     image[48..53].copy_from_slice(b"0.2.1");
     image[80..97].copy_from_slice(b"hopaganda-display");
     assert_eq!(app_descriptor(&image), Some(("hopaganda-display", "0.2.1")));
+    // The ELF SHA-256 is bytes 176–207 of the image; all zero means the build tool did not fill it in.
+    assert_eq!(app_build(&image), None);
+    image[176..208].fill(0x5a);
+    assert_eq!(app_build(&image), Some([0x5a; 32]));
+    assert_eq!(APP_BUILD_END, 208);
+    assert_eq!(app_build(&image[..207]), None);
     image[32] = 0;
+    assert_eq!(app_build(&image), None);
     assert_eq!(app_descriptor(&image), None);
     assert_eq!(app_descriptor(&image[..40]), None);
 }

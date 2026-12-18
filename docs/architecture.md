@@ -12,7 +12,7 @@ Extended       broker → Wi-Fi bridge → private LoRa link → remote relay �
 
 Arrows show content flow. Relays open outbound connections. A display initiates its BLE connection. Status travels back up the same route. Management traffic runs on the infrastructure network. The guest SSID displayed to visitors is independent.
 
-A standalone installation works with a relay, browser and displays. It requires no broker, public Internet, account or central service. First bring-up works without any external panels. The onboard OLED previews the latest accepted message and shows diagnostics. It has no display ID, enrollment or delivery acknowledgement.
+A standalone installation works with a relay, browser and displays. It requires no broker, public Internet, account or central service. First bring-up works without any external panels. The onboard OLED shows diagnostics only. It has no display ID, enrollment or delivery acknowledgement.
 
 Politburo is an optional Rust service on a Debian VM. Integrations use its REST API. Politburo owns managed content, configuration and MQTT publications. It can share the VM with a dedicated broker and local time service. A managed relay remains managed when disconnected. No inbound management connection from the VM, multicast discovery or relay-to-relay IP connectivity is required.
 

@@ -134,7 +134,55 @@ pub struct Announcement<'a> {
     pub footer: Option<Cow<'a, str>>,
 }
 
-/// Template 3: guest network credentials. Absent labels select the template defaults.
+/// A text colour a template field can choose, named after the panel inks. Wire values 0–4 in this order.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[cfg_attr(feature = "json", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "json", serde(rename_all = "snake_case"))]
+pub enum Ink {
+    Black,
+    Red,
+    Yellow,
+    Blue,
+    Green,
+}
+
+impl Ink {
+    pub const ALL: [Self; 5] = [Self::Black, Self::Red, Self::Yellow, Self::Blue, Self::Green];
+
+    pub fn index(self) -> u8 {
+        self as u8
+    }
+
+    pub fn from_index(index: u8) -> Option<Self> {
+        Self::ALL.get(usize::from(index)).copied()
+    }
+}
+
+/// How a template line sits in its width. Wire values 0–2 in this order.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[cfg_attr(feature = "json", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "json", serde(rename_all = "snake_case"))]
+pub enum Align {
+    Left,
+    Center,
+    Right,
+}
+
+impl Align {
+    pub const ALL: [Self; 3] = [Self::Left, Self::Center, Self::Right];
+
+    pub fn index(self) -> u8 {
+        self as u8
+    }
+
+    pub fn from_index(index: u8) -> Option<Self> {
+        Self::ALL.get(usize::from(index)).copied()
+    }
+}
+
+/// Template 3: guest network credentials. Absent labels, colours and alignment select the template defaults: a black,
+/// left-aligned heading, blue labels and a black scan instruction. Any colour or alignment makes it template revision
+/// 2.
 #[derive(Clone, Eq, PartialEq)]
 #[cfg_attr(feature = "json", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "json", serde(deny_unknown_fields))]
@@ -150,6 +198,23 @@ pub struct Wifi<'a> {
     #[cfg_attr(feature = "json", serde(default, skip_serializing_if = "Option::is_none"))]
     pub scan_instruction: Option<Cow<'a, str>>,
     pub show_logo: bool,
+    #[cfg_attr(feature = "json", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub heading_color: Option<Ink>,
+    #[cfg_attr(feature = "json", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub label_color: Option<Ink>,
+    #[cfg_attr(feature = "json", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub scan_color: Option<Ink>,
+    #[cfg_attr(feature = "json", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub heading_align: Option<Align>,
+}
+
+impl Wifi<'_> {
+    /// Template revision: 2 when any colour or the alignment is chosen, else 1, which every reader since templates
+    /// understands.
+    pub fn revision(&self) -> u16 {
+        let colors = self.heading_color.is_some() || self.label_color.is_some() || self.scan_color.is_some();
+        if colors || self.heading_align.is_some() { 2 } else { 1 }
+    }
 }
 
 /// Template 4: markup body and literal QR text.
@@ -177,15 +242,14 @@ fn owned(text: Cow<'_, str>) -> Cow<'static, str> {
 impl Operation<'_> {
     /// Template ID and revision of a `Set`, `None` for the controls.
     pub fn template(&self) -> Option<(u16, u16)> {
-        let id = match self {
-            Self::PlainText(_) => 1,
-            Self::Announcement(_) => 2,
-            Self::Wifi(_) => 3,
-            Self::TextQr(_) => 4,
-            Self::Information(_) => 5,
+        Some(match self {
+            Self::PlainText(_) => (1, 1),
+            Self::Announcement(_) => (2, 1),
+            Self::Wifi(w) => (3, w.revision()),
+            Self::TextQr(_) => (4, 1),
+            Self::Information(_) => (5, 1),
             Self::RemoveOverride | Self::Blank => return None,
-        };
-        Some((id, 1))
+        })
     }
 
     /// Detach from the input buffer, for durable state.
@@ -207,6 +271,10 @@ impl Operation<'_> {
                 password_label: w.password_label.map(owned),
                 scan_instruction: w.scan_instruction.map(owned),
                 show_logo: w.show_logo,
+                heading_color: w.heading_color,
+                label_color: w.label_color,
+                scan_color: w.scan_color,
+                heading_align: w.heading_align,
             }),
             Self::TextQr(t) => Operation::TextQr(TextQr {
                 body: owned(t.body),

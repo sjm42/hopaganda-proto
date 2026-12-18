@@ -94,13 +94,23 @@ fingerprint, so a changed welcome text at the same revision still reaches the di
 After a check-in that brought no new frame, a display may ask `Firmware`. The relay answers `Firmware` with the
 version, length and package SHA-256 it offers for this display's model, or `Current` when it has nothing to offer. A
 relay before this addition answers `Rejected(Malformed)`, which the display reads as no offer. The display takes only
-a strictly newer `major.minor.patch` that has not failed a trial on it. It then asks `FirmwareFetch` with the package
+a strictly newer `major.minor.patch` that has not failed a trial on it.
+
+Every image carries a build identity: the ELF SHA-256 in its ESP-IDF application descriptor (image bytes 176–207),
+which changes with every build whatever the version. A display reports its own in `Hello`, and a relay that sees it
+answers with tag 7, which adds the package's build and a force flag. For development the operator can force an
+update: the relay then offers the package to every display of the model whose build differs, and the display takes it
+when its own build differs, whatever the versions, unless that package failed a trial on it. Once installed the builds
+match and the offer stops, so a forced update cannot repeat. The relay sends tag 6, without a build, to displays that
+do not report one; they ignore force.
+
+The display then asks `FirmwareFetch` with the package
 digest from offset 0, appending each `Chunk`. A relay that no longer holds that package answers `Rejected(Stale)`; the
 display abandons the update and asks again at a later check-in. A cut transfer starts over.
 
 The package is the [firmware package](#firmware-package), unpacked a block at a time into the update slot. The display
 activates the image only when the package and image digests match and the image's application descriptor names the
-offered version. The new image confirms itself with a successful check-in after restart, without a panel refresh;
+offered version and, when the offer names one, the offered build. The new image confirms itself with a successful check-in after restart, without a panel refresh;
 otherwise it rolls back and the display never takes that package again.
 
 ## Firmware package
@@ -134,7 +144,7 @@ the value, strings as a byte count then UTF-8. Every message starts with the lin
 
 | Request tag | Name | Fields in order |
 |---|---|---|
-| 0 | Hello | display ID (6 bytes), model (string ≤ 16), firmware (string ≤ 32), width (u16), height (u16), format (byte, 1–3), features (u32 bit set), stored frame (option), applied frame (option), battery millivolts (option u16), start reason (byte), relay signal (option i8 dBm, −127 to +20) |
+| 0 | Hello | display ID (6 bytes), model (string ≤ 16), firmware (string ≤ 32), width (u16), height (u16), format (byte, 1–3), features (u32 bit set), stored frame (option), applied frame (option), battery millivolts (option u16), start reason (byte), relay signal (option i8 dBm, −127 to +20), build (option, 32 bytes) |
 | 1 | Sync | none |
 | 2 | Fetch | revision (positive u64), offset (u32) |
 | 3 | Stored | frame state |
@@ -146,7 +156,8 @@ A frame state is a revision (positive u64) followed by the 32-byte SHA-256 finge
 0 power-up, 1 reset, 2 abnormal reset, 3 timer, 4 button, 5 maintenance (a check-in while the display's maintenance
 mode runs). The relay signal is the RSSI the display measured on this
 connection before sending `Hello`, a single two's-complement byte; the relay adds its own reading of the display, so
-both directions of the link are known.
+both directions of the link are known. The build is the running image's ELF SHA-256. A `Hello` that ends after the
+relay signal comes from a display before the build field and decodes as no build; encoders always write the option.
 
 | Response tag | Name | Fields in order |
 |---|---|---|
@@ -157,6 +168,7 @@ both directions of the link are known.
 | 4 | Chunk | offset (u32), data (byte count 1–480, then bytes) |
 | 5 | Ack | none |
 | 6 | Firmware | version (string 1–32), package bytes (u32, 1–8388608), package digest (32 bytes) |
+| 7 | Firmware with build | the tag 6 fields, then the image build (32 bytes) and force (byte, 0 or 1) |
 
 Reject unknown versions, tags and enum values, overlong strings, zero revisions and trailing bytes.
 
@@ -177,8 +189,9 @@ Display `aabbccddeeff`, relay `001122334455`.
 
 | Meaning | Hex bytes |
 |---|---|
-| Hello: E1002, firmware 0.1.0, 800 × 480, six-colour, features 0x0f, no frames, timer | `01 00 aa bb cc dd ee ff 05 45 31 30 30 32 05 30 2e 31 2e 30 a0 06 e0 03 03 0f 00 00 00 03 00` |
-| Same with stored and applied revision 4, fingerprint 32 × `11`, 3700 mV, button, relay at −61 dBm | `… 03 0f 01 04 11…11 01 04 11…11 01 f4 1c 04 01 c3` |
+| Hello: E1002, firmware 0.1.0, 800 × 480, six-colour, features 0x0f, no frames, timer, no build | `01 00 aa bb cc dd ee ff 05 45 31 30 30 32 05 30 2e 31 2e 30 a0 06 e0 03 03 0f 00 00 00 03 00 00` |
+| The same from a display before the build field (decodes as no build) | `… 03 0f 00 00 00 03 00` |
+| Same with stored and applied revision 4, fingerprint 32 × `11`, 3700 mV, button, relay at −61 dBm, build 32 × `5a` | `… 03 0f 01 04 11…11 01 04 11…11 01 f4 1c 04 01 c3 01 5a…5a` |
 | Welcome, enrolled, relay clock unset | `01 00 00 11 22 33 44 55 00 00` |
 | Welcome, known, relay time 1765000000123 ms | `01 00 00 11 22 33 44 55 01 01 fb e4 ca 91 af 33` |
 | Welcome, removed, relay clock unset | `01 00 00 11 22 33 44 55 02 00` |
@@ -194,3 +207,4 @@ Display `aabbccddeeff`, relay `001122334455`.
 | Firmware | `01 04` |
 | FirmwareFetch, digest 32 × `11`, offset 480 | `01 05 11…11 e0 03` |
 | Firmware offer 0.2.1, 1299226 bytes, digest 32 × `aa` | `01 06 05 30 2e 32 2e 31 9a a6 4f aa…aa` |
+| Same with build 32 × `5a`, forced | `01 07 05 30 2e 32 2e 31 9a a6 4f aa…aa 5a…5a 01` |

@@ -5,7 +5,7 @@ match the Linux tests. Rich layouts and later categories remain proposals. No re
 
 ## First portable implementation
 
-The library implements categories 0–2 with templates 1–5 (revision 1), RemoveOverride and Blank. The assigned numbers below
+The library implements categories 0–2 with templates 1–5 (revision 1, Wifi also revision 2), RemoveOverride and Blank. The assigned numbers below
 are the development checkpoint for this subset. Keep rich templates and other categories reserved. The strict
 decoder rejects unsupported template ID/revision pairs. A future pending store may preserve a complete bounded
 record separately. Never treat a malformed known template as an opaque success.
@@ -57,7 +57,7 @@ Reject unimplemented categories. Reserved values do not authorize actions or spe
 |---|---|---|
 | 1 | PlainText | text |
 | 2 | Announcement | title, body, optional footer |
-| 3 | Wifi | SSID, passphrase, optional heading, optional network label, optional password label, optional scan instruction, show_logo boolean |
+| 3 | Wifi | SSID, passphrase, optional heading, optional network label, optional password label, optional scan instruction, show_logo boolean. Revision 2 appends optional heading, label and scan instruction colours (byte 0 black, 1 red, 2 yellow, 3 blue, 4 green), then an optional heading alignment (byte 0 left, 1 center, 2 right), and needs at least one of the four; without them a Wifi record is revision 1. |
 | 4 | TextQr | body, literal QR text |
 | 5 | Information | title, bounded sequence of pairs of label and value strings |
 
@@ -98,6 +98,8 @@ These hand-derived examples are the [binary test fixtures](../tests/wire.rs). Sp
 | Wifi `Guest`/`password`, password label `Key`, logo, revision 5 | `01 00 00 00 11 22 33 44 55 05 00 00 03 01 05 47 75 65 73 74 08 70 61 73 73 77 6f 72 64 00 00 01 03 4b 65 79 00 01` |
 | TextQr body `Hi`, QR `x`, revision 6 | `01 00 00 00 11 22 33 44 55 06 00 00 04 01 02 48 69 01 78` |
 | Information `Info`, pairs A=1 and B=2, revision 7 | `01 00 00 00 11 22 33 44 55 07 00 00 05 01 04 49 6e 66 6f 02 01 41 01 31 01 42 01 32` |
+| Wifi revision 2 as the Wifi row, red labels, blue scan instruction, revision 8 | `01 00 00 00 11 22 33 44 55 08 00 00 03 02 05 47 75 65 73 74 08 70 61 73 73 77 6f 72 64 00 00 01 03 4b 65 79 00 01 00 01 01 01 03 00` |
+| Wifi revision 2 as the Wifi row, heading right-aligned, revision 9 | `01 00 00 00 11 22 33 44 55 09 00 00 03 02 05 47 75 65 73 74 08 70 61 73 73 77 6f 72 64 00 00 01 03 4b 65 79 00 01 00 00 00 01 02` |
 
 The first vector maps to this full-record JSON form. Use the same shape for control operations with
 `"operation": "remove_override"` or `"operation": "blank"` and omit both template fields and `values`.
@@ -126,7 +128,7 @@ never a complete wire record.
 |---|---|
 | 1 | `{"text": "…"}` |
 | 2 | `{"title": "…", "body": "…", "footer": "…"}` |
-| 3 | `{"ssid": "…", "passphrase": "…", "heading", "network_label", "password_label", "scan_instruction": "…", "show_logo": true}` |
+| 3 | `{"ssid": "…", "passphrase": "…", "heading", "network_label", "password_label", "scan_instruction": "…", "show_logo": true}`; revision 2 also `"heading_color", "label_color", "scan_color": "black"`, `"red"`, `"yellow"`, `"blue"` or `"green"`, and `"heading_align": "left"`, `"center"` or `"right"` |
 | 4 | `{"body": "…", "qr_text": "…"}` |
 | 5 | `{"title": "…", "pairs": [["label", "value"], …]}`, at most 64 pairs |
 

@@ -34,7 +34,7 @@ cargo clippy --workspace --all-targets --all-features -- -D warnings
 
 With a bare-metal target installed, also run
 `cargo check --target thumbv7em-none-eabihf --no-default-features`.
-This library has no flashable image. The first physical demonstration will use the relay's OLED for text.
+This library has no flashable image.
 
 ## Find the right document
 

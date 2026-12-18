@@ -3,8 +3,8 @@
 use alloc::{borrow::Cow, vec::Vec};
 
 use crate::{
-    Announcement, Content, DeviceId, Error, Heartbeat, Information, MAX_PAIRS, MAX_RECORD_BYTES, Message, Operation,
-    Report, ReportResult, Target, TextQr, VERSION, Wifi,
+    Align, Announcement, Content, DeviceId, Error, Heartbeat, Information, Ink, MAX_PAIRS, MAX_RECORD_BYTES, Message,
+    Operation, Report, ReportResult, Target, TextQr, VERSION, Wifi,
 };
 
 const CONTENT: u8 = 0;
@@ -21,6 +21,9 @@ const WIFI: u16 = 3;
 const TEXT_QR: u16 = 4;
 const INFORMATION: u16 = 5;
 pub(crate) const TEMPLATE_REVISION: u16 = 1;
+/// Wifi template revision 2 appends a heading, label and scan instruction colour and a heading alignment, each
+/// optional.
+const WIFI_STYLE: u16 = 2;
 
 fn revision(value: u64) -> Result<u64, Error> {
     if value == 0 {
@@ -85,9 +88,27 @@ fn optional(text: &Option<Cow<'_, str>>, emit: &mut impl FnMut(&[u8])) {
 }
 
 fn set(template: u16, emit: &mut impl FnMut(&[u8])) {
+    set_revision(template, TEMPLATE_REVISION, emit);
+}
+
+fn set_revision(template: u16, revision: u16, emit: &mut impl FnMut(&[u8])) {
     emit(&[SET]);
     varint(template.into(), emit);
-    varint(TEMPLATE_REVISION.into(), emit);
+    varint(revision.into(), emit);
+}
+
+fn ink(ink: Option<Ink>, emit: &mut impl FnMut(&[u8])) {
+    match ink {
+        Some(ink) => emit(&[1, ink.index()]),
+        None => emit(&[0]),
+    }
+}
+
+fn align(align: Option<Align>, emit: &mut impl FnMut(&[u8])) {
+    match align {
+        Some(align) => emit(&[1, align.index()]),
+        None => emit(&[0]),
+    }
 }
 
 fn target(value: Target, emit: &mut impl FnMut(&[u8])) {
@@ -123,7 +144,8 @@ fn write(message: &Message<'_>, mut emit: impl FnMut(&[u8])) -> Result<(), Error
                     optional(&a.footer, &mut emit);
                 }
                 Operation::Wifi(w) => {
-                    set(WIFI, &mut emit);
+                    let revision = w.revision();
+                    set_revision(WIFI, revision, &mut emit);
                     string(&w.ssid, &mut emit);
                     string(&w.passphrase, &mut emit);
                     optional(&w.heading, &mut emit);
@@ -131,6 +153,12 @@ fn write(message: &Message<'_>, mut emit: impl FnMut(&[u8])) -> Result<(), Error
                     optional(&w.password_label, &mut emit);
                     optional(&w.scan_instruction, &mut emit);
                     emit(&[u8::from(w.show_logo)]);
+                    if revision == WIFI_STYLE {
+                        ink(w.heading_color, &mut emit);
+                        ink(w.label_color, &mut emit);
+                        ink(w.scan_color, &mut emit);
+                        align(w.heading_align, &mut emit);
+                    }
                 }
                 Operation::TextQr(t) => {
                     set(TEXT_QR, &mut emit);
@@ -299,6 +327,22 @@ impl<'a> Reader<'a> {
         Ok(str::from_utf8(bytes).map_err(|_| Error::InvalidUtf8)?.into())
     }
 
+    fn ink(&mut self) -> Result<Option<Ink>, Error> {
+        if self.present()? {
+            Ink::from_index(self.byte()?).map(Some).ok_or(Error::InvalidTag)
+        } else {
+            Ok(None)
+        }
+    }
+
+    fn align(&mut self) -> Result<Option<Align>, Error> {
+        if self.present()? {
+            Align::from_index(self.byte()?).map(Some).ok_or(Error::InvalidTag)
+        } else {
+            Ok(None)
+        }
+    }
+
     fn optional(&mut self) -> Result<Option<Cow<'a, str>>, Error> {
         if self.present()? {
             Ok(Some(self.string()?))
@@ -311,7 +355,7 @@ impl<'a> Reader<'a> {
         match self.byte()? {
             SET => {
                 let (template, revision) = (self.u16()?, self.u16()?);
-                if revision != TEMPLATE_REVISION {
+                if revision != TEMPLATE_REVISION && (template, revision) != (WIFI, WIFI_STYLE) {
                     return Err(Error::UnsupportedTemplate);
                 }
                 Ok(match template {
@@ -321,15 +365,32 @@ impl<'a> Reader<'a> {
                         body: self.string()?,
                         footer: self.optional()?,
                     }),
-                    WIFI => Operation::Wifi(Wifi {
-                        ssid: self.string()?,
-                        passphrase: self.string()?,
-                        heading: self.optional()?,
-                        network_label: self.optional()?,
-                        password_label: self.optional()?,
-                        scan_instruction: self.optional()?,
-                        show_logo: self.present()?,
-                    }),
+                    WIFI => {
+                        let mut wifi = Wifi {
+                            ssid: self.string()?,
+                            passphrase: self.string()?,
+                            heading: self.optional()?,
+                            network_label: self.optional()?,
+                            password_label: self.optional()?,
+                            scan_instruction: self.optional()?,
+                            show_logo: self.present()?,
+                            heading_color: None,
+                            label_color: None,
+                            scan_color: None,
+                            heading_align: None,
+                        };
+                        if revision == WIFI_STYLE {
+                            wifi.heading_color = self.ink()?;
+                            wifi.label_color = self.ink()?;
+                            wifi.scan_color = self.ink()?;
+                            wifi.heading_align = self.align()?;
+                            // Canonical: without a colour or alignment the record is revision 1.
+                            if wifi.revision() != WIFI_STYLE {
+                                return Err(Error::UnsupportedTemplate);
+                            }
+                        }
+                        Operation::Wifi(wifi)
+                    }
                     TEXT_QR => Operation::TextQr(TextQr {
                         body: self.string()?,
                         qr_text: self.string()?,

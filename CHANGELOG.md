@@ -6,6 +6,14 @@
   through the relay over BLE.
 - Link display firmware: requests `Firmware` (4) and `FirmwareFetch` (5), response `Firmware` (6) with version,
   package length and digest; start reason 5, maintenance. Hand-derived vectors.
+- Build identity: link `Hello` ends with the running image's ELF SHA-256 (optional, 32 bytes; a `Hello` without it
+  still decodes), and response `Firmware with build` (7) adds the package's build and a development force flag. The
+  relay sends tag 6, unchanged, to displays that report no build. `firmware::app_build` reads the ELF SHA-256 from an
+  image; `hopg-cli pack-firmware` prints it. Hand-derived vectors.
+- Wifi template revision 2: optional heading, label and scan instruction colours (`Ink`: black, red, yellow, blue,
+  green) and heading alignment (`Align`: left, center, right), on the wire after `show_logo` and in JSON as
+  `heading_color`, `label_color`, `scan_color`, `heading_align`. A Wifi without them stays revision 1, byte for byte.
+  Hand-derived vectors.
 - `firmware` module: the `HGFW` package of 64 KiB zlib blocks behind a header, with a hand-built header vector, and
   the ESP-IDF application descriptor reader. `hopg-cli pack-firmware IMAGE PACKAGE [MODEL]` builds one.
 - Draft BLE link v1 (`link` module, `docs/link.md`): GATT service, passkey-entry binding, Hello/Welcome check-in,

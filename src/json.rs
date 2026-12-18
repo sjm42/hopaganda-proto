@@ -120,7 +120,8 @@ fn strict<'de, D: Deserializer<'de>>(de: D) -> Result<Option<Value>, D::Error> {
 /// The `values` object of template `template_id`, as REST and MQTT editors submit it. Serde could read a struct
 /// from a positional array, so `values` must be an object.
 pub fn operation(template_id: u16, template_revision: u16, values: Value) -> Result<Operation<'static>, Error> {
-    if template_revision != 1 || !(1..=5).contains(&template_id) {
+    let revision_known = template_revision == 1 || (template_id == 3 && template_revision == 2);
+    if !revision_known || !(1..=5).contains(&template_id) {
         return Err(Error::UnsupportedTemplate);
     }
     if !values.is_object() {
@@ -138,6 +139,12 @@ pub fn operation(template_id: u16, template_revision: u16, values: Value) -> Res
         && i.pairs.len() > MAX_PAIRS
     {
         return Err(Error::TooLarge);
+    }
+    // Colours and alignment need revision 2, which a revision 1 reader would refuse rather than draw wrong.
+    if let Operation::Wifi(w) = &operation
+        && template_revision < w.revision()
+    {
+        return Err(Error::UnsupportedTemplate);
     }
     Ok(operation)
 }

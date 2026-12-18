@@ -32,16 +32,21 @@ fn minimal() -> Hello<'static> {
         battery_mv: None,
         start: Start::Timer,
         relay_rssi_dbm: None,
+        build: None,
     }
 }
 
-const MINIMAL: &str = "01 00 aa bb cc dd ee ff 05 45 31 30 30 32 05 30 2e 31 2e 30 a0 06 e0 03 03 0f 00 00 00 03 00";
+const MINIMAL: &str = "01 00 aa bb cc dd ee ff 05 45 31 30 30 32 05 30 2e 31 2e 30 a0 06 e0 03 03 0f 00 00 00 03 00 00";
+/// The same greeting from a display before the build field: one byte shorter.
+const WITHOUT_BUILD: &str =
+    "01 00 aa bb cc dd ee ff 05 45 31 30 30 32 05 30 2e 31 2e 30 a0 06 e0 03 03 0f 00 00 00 03 00";
 
 fn full_bytes() -> Vec<u8> {
     let fingerprint = ["11"; 32].join(" ");
     hex(&format!(
         "01 00 aa bb cc dd ee ff 05 45 31 30 30 32 05 30 2e 31 2e 30 a0 06 e0 03 03 0f \
-         01 04 {fingerprint} 01 04 {fingerprint} 01 f4 1c 04 01 c3"
+         01 04 {fingerprint} 01 04 {fingerprint} 01 f4 1c 04 01 c3 01 {}",
+        ["5a"; 32].join(" ")
     ))
 }
 
@@ -56,6 +61,7 @@ fn full() -> Hello<'static> {
         battery_mv: Some(3700),
         start: Start::Button,
         relay_rssi_dbm: Some(-61),
+        build: Some([0x5a; 32]),
         ..minimal()
     }
 }
@@ -66,18 +72,27 @@ fn hello_vectors_round_trip() {
         assert_eq!(decode_request(&bytes), Ok(Request::Hello(hello)));
         assert_eq!(encode_request(&Request::Hello(hello)).unwrap(), bytes);
     }
+    // Displays before the build field are still understood.
+    assert_eq!(decode_request(&hex(WITHOUT_BUILD)), Ok(Request::Hello(minimal())));
+    // A present build must be whole.
+    let mut cut = full_bytes();
+    cut.pop();
+    assert_eq!(decode_request(&cut), Err(Error::Truncated));
+    let mut odd = hex(MINIMAL);
+    *odd.last_mut().unwrap() = 2;
+    assert_eq!(decode_request(&odd), Err(Error::InvalidTag));
 }
 
 #[test]
 fn relay_signal_is_bounded() {
     // 127 is the controller's "unavailable"; +21 dBm is beyond any BLE receiver.
     for byte in ["7f", "15"] {
-        let mut bytes = hex(MINIMAL);
+        let mut bytes = hex(WITHOUT_BUILD);
         bytes.pop();
         bytes.extend(hex(&format!("01 {byte}")));
         assert_eq!(decode_request(&bytes), Err(Error::InvalidTag));
     }
-    let mut bytes = hex(MINIMAL);
+    let mut bytes = hex(WITHOUT_BUILD);
     bytes.pop();
     bytes.extend(hex("01 81"));
     let Ok(Request::Hello(hello)) = decode_request(&bytes) else {
@@ -132,8 +147,8 @@ fn response_vectors_round_trip() {
 #[test]
 fn malformed_hellos_are_rejected() {
     let good = hex(MINIMAL);
-    // Every strict prefix is truncated.
-    for end in 0..good.len() {
+    // Every prefix shorter than the greeting without a build is truncated.
+    for end in 0..good.len() - 1 {
         assert!(decode_request(&good[..end]).is_err(), "prefix {end}");
     }
     let mut trailing = good.clone();
@@ -155,6 +170,7 @@ fn malformed_hellos_are_rejected() {
     assert_eq!(with(24, 4), Err(Error::InvalidTag));
     // Start reason 6 does not exist; option tag 2 is invalid.
     assert_eq!(with(29, 6), Err(Error::InvalidTag));
+    assert_eq!(with(31, 2), Err(Error::InvalidTag));
     assert_eq!(with(26, 2), Err(Error::InvalidTag));
 
     // A zero frame revision is invalid in both directions.
@@ -194,7 +210,7 @@ fn malformed_responses_are_rejected() {
         Err(Error::InvalidTag)
     );
     assert_eq!(decode_response(&hex("01 01 05")), Err(Error::InvalidTag));
-    assert_eq!(decode_response(&hex("01 07")), Err(Error::InvalidTag));
+    assert_eq!(decode_response(&hex("01 08")), Err(Error::InvalidTag));
     assert_eq!(decode_response(&hex("01 02")), Err(Error::Truncated));
     assert_eq!(decode_response(&hex("01 01 02 00")), Err(Error::TrailingBytes));
     assert_eq!(decode_response(&hex("01 00 00 11")), Err(Error::Truncated));
@@ -353,10 +369,27 @@ fn firmware_vectors_round_trip() {
         version: "0.2.1",
         bytes: 1_299_226,
         digest: [0xaa; 32],
+        build: None,
+        force: false,
     };
     let bytes = hex(&format!("01 06 05 30 2e 32 2e 31 9a a6 4f {}", repeat("aa")));
     assert_eq!(decode_response(&bytes), Ok(Response::Firmware(offer)));
     assert_eq!(encode_response(&Response::Firmware(offer)).unwrap(), bytes);
+    // With a build it is tag 7: the same fields, then the build and the force flag.
+    for (force, flag) in [(false, "00"), (true, "01")] {
+        let offer = FirmwareOffer {
+            build: Some([0x5a; 32]),
+            force,
+            ..offer
+        };
+        let bytes = hex(&format!(
+            "01 07 05 30 2e 32 2e 31 9a a6 4f {} {} {flag}",
+            repeat("aa"),
+            repeat("5a")
+        ));
+        assert_eq!(decode_response(&bytes), Ok(Response::Firmware(offer)));
+        assert_eq!(encode_response(&Response::Firmware(offer)).unwrap(), bytes);
+    }
 }
 
 #[test]
@@ -365,7 +398,20 @@ fn firmware_limits() {
         version,
         bytes,
         digest: [0; 32],
+        build: None,
+        force: false,
     };
+    // Forcing needs a build to compare with.
+    let forced = FirmwareOffer {
+        force: true,
+        ..offer("0.2.1", 1)
+    };
+    assert_eq!(encode_response(&Response::Firmware(forced)), Err(Error::InvalidTag));
+    let flag = |byte: &str| hex(&format!("01 07 01 31 01 {} {} {byte}", repeat("aa"), repeat("5a")));
+    assert!(decode_response(&flag("01")).is_ok());
+    assert_eq!(decode_response(&flag("02")), Err(Error::InvalidTag));
+    let short = hex(&format!("01 07 01 31 01 {} {}", repeat("aa"), repeat("5a")));
+    assert_eq!(decode_response(&short), Err(Error::Truncated));
     for bad in [offer("", 1), offer("0.2.1", 0), offer("0.2.1", 8 * 1024 * 1024 + 1)] {
         assert_eq!(encode_response(&Response::Firmware(bad)), Err(Error::InvalidTag));
     }
@@ -387,8 +433,8 @@ fn firmware_limits() {
 #[test]
 fn maintenance_start() {
     let mut bytes = hex(MINIMAL);
-    // The start byte is the second to last; 05 is a maintenance check-in, 06 is unassigned.
-    let at = bytes.len() - 2;
+    // The start byte is the third to last; 05 is a maintenance check-in, 06 is unassigned.
+    let at = bytes.len() - 3;
     bytes[at] = 5;
     let Ok(Request::Hello(hello)) = decode_request(&bytes) else {
         panic!("maintenance Hello")

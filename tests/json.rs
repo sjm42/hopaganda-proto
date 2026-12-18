@@ -1,6 +1,6 @@
 #![cfg(feature = "json")]
 
-use hopaganda_proto::{Content, DeviceId, Error, Message, Operation, Target, encode, json};
+use hopaganda_proto::{Content, DeviceId, Error, Ink, Message, Operation, Target, encode, json};
 
 fn example() -> &'static str {
     include_str!("../docs/protocol.md")
@@ -128,6 +128,53 @@ fn template_values_round_trip_through_json_and_wire() {
             Ok(content.operation.clone().into_owned())
         );
     }
+}
+
+#[test]
+fn wifi_colours_use_template_revision_2() {
+    let values = r#"{"ssid":"Guest","passphrase":"password","show_logo":true,"label_color":"red","scan_color":"blue"}"#;
+    let record = template_record(3, values).replace(r#""template_revision":1"#, r#""template_revision":2"#);
+    let message = json::decode(record.as_bytes()).unwrap();
+    let Message::Content(content) = &message else { panic!() };
+    let Operation::Wifi(wifi) = &content.operation else {
+        panic!()
+    };
+    assert_eq!(
+        (wifi.heading_color, wifi.label_color, wifi.scan_color),
+        (None, Some(Ink::Red), Some(Ink::Blue))
+    );
+    assert_eq!(content.operation.template(), Some((3, 2)));
+    assert_eq!(hopaganda_proto::decode(&encode(&message).unwrap()).unwrap(), message);
+    assert_eq!(
+        json::decode(json::encode(&message).unwrap().as_bytes()),
+        Ok(message.clone())
+    );
+    // Colours under revision 1, an unknown ink, or revision 2 of another template are refused.
+    assert_eq!(
+        json::decode(template_record(3, values).as_bytes()),
+        Err(Error::UnsupportedTemplate)
+    );
+    let pink = record.replace(r#""blue""#, r#""pink""#);
+    assert_eq!(json::decode(pink.as_bytes()), Err(Error::InvalidJson));
+    // An alignment alone needs revision 2 as well; it is spelled left, center or right.
+    let aligned = r#"{"ssid":"Guest","passphrase":"password","show_logo":true,"heading_align":"center"}"#;
+    assert_eq!(
+        json::decode(template_record(3, aligned).as_bytes()),
+        Err(Error::UnsupportedTemplate)
+    );
+    let record = template_record(3, aligned).replace(r#""template_revision":1"#, r#""template_revision":2"#);
+    let Ok(Message::Content(content)) = json::decode(record.as_bytes()) else {
+        panic!("aligned Wifi")
+    };
+    let Operation::Wifi(wifi) = &content.operation else {
+        panic!()
+    };
+    assert_eq!(wifi.heading_align, Some(hopaganda_proto::Align::Center));
+    let middle = record.replace(r#""center""#, r#""middle""#);
+    assert_eq!(json::decode(middle.as_bytes()), Err(Error::InvalidJson));
+    let announcement = template_record(2, r#"{"title":"Hi","body":"Yo"}"#)
+        .replace(r#""template_revision":1"#, r#""template_revision":2"#);
+    assert_eq!(json::decode(announcement.as_bytes()), Err(Error::UnsupportedTemplate));
 }
 
 #[test]

@@ -20,34 +20,49 @@ path. The wire messages and package format are in [link v1](../docs/link.md#disp
 | How the image reaches the display | The relay holds it; displays pull it over BLE | Works wherever check-ins work, one download for every display, no Wi-Fi password on the signs |
 | Where the relay keeps it | PSRAM, fetched again from a URL after every relay start | 8 MiB PSRAM is mostly idle and the relay rarely restarts. No partition change, no flash wear, no USB flash. |
 | What the relay stores | The `HGFW` package exactly as displays consume it | The relay only verifies; it never compresses. The display inflates one 64 KiB block at a time. |
-| Who gets it | Nobody until the administrator ticks *Offer to displays* | No device action without explicit assignment |
+| Who gets it | Nobody until the administrator ticks *Update displays to this firmware* | No device action without explicit assignment |
 | Which version a display takes | Only a strictly newer `major.minor.patch` than it runs | No accidental downgrades; a downgrade still works through maintenance HTTP |
+| Development builds | *Force* installs any build that differs from the running one | No version bump per test build; the build identity stops repeats |
 
 ## Flow
 
 1. `./make_ota_image` in the display repository writes `firmware-disp.bin` and, through
    `hopg-cli pack-firmware`, `firmware-disp.hgfw`. Serve the package over HTTP.
-2. The relay's Displays tab takes the package URL and the *Offer to displays* switch, stored in the relay settings.
+2. The relay's Displays tab takes the package URL and the *Update displays to this firmware* switch, stored in the
+   relay settings.
 3. Soon after Wi-Fi is up, and whenever the URL changes or *Fetch again* is pressed, the relay downloads the package
    (at most 8 MiB) into PSRAM. It checks the header, the project `hopaganda-display`, the length and computes the
    package SHA-256. A failed fetch is retried every ten minutes. The console and the Displays tab say what it holds.
 4. A display that checked in and received no new frame asks `Firmware`. With the switch on, a matching model and a
-   different version, the relay offers version, length and digest.
-5. The display decides. Newer and not refused before: it asks for a 7.5–15 ms connection interval, the 2M PHY and
+   newer version, the relay offers version, length and digest. A display that reported its build in `Hello` also gets
+   the package's build and the force flag (tag 7). With *Force* ticked as well, any display of the model whose build
+   differs gets the offer.
+5. The display decides. Newer, or forced with a build other than its own, and not refused before: it asks for a 7.5–15 ms connection interval, the 2M PHY and
    long data packets, then fetches the package chunk by chunk.
 6. Each completed zlib block is inflated to exactly its size and written to the update slot. The first block must
-   carry the ESP-IDF application descriptor of `hopaganda-display` with the offered version.
+   carry the ESP-IDF application descriptor of `hopaganda-display` with the offered version and, when offered, build.
 7. With every byte received, the package SHA-256 must match the offer and the image SHA-256 must match the header.
    Only then is the slot activated. The display records the trial in NVS and restarts.
 8. The new image starts on trial. It does not redraw the panel and does not open maintenance: it checks in, up to
    three times. A check-in that reaches the relay with a working panel confirms the image; anything else marks it
    invalid, records the package digest as refused and reboots into the old image. A crash during the trial is caught
    by the bootloader rollback, and the old image then records the refusal itself.
-9. The next `Hello` carries the new version. The relay marks the display updated and offers it nothing more.
+9. The next `Hello` carries the new version and build. The relay marks the display updated and offers it nothing
+   more.
 
 A transfer cut by distance, a relay restart or a display timeout starts over at a later check-in. The relay console
 logs the offer, progress every 10 % with the rate, and how the transfer ended; the Displays tab shows a progress bar
 per display.
+
+## Builds and forced updates
+
+A build is the ELF SHA-256 that espflash writes into the image's application descriptor: every link gives a new one,
+an unchanged rebuild the same. The display reports its own in `Hello`; the relay reads the package's from the first
+block when it fetches it. Consoles and pages show the first eight hex digits, as the ESP-IDF boot log prints them.
+
+*Force* is for development, so a test build needs no version bump. It cannot loop: once a display runs the build the
+offer stops, and a forced image that fails its trial is refused like any other. Leave it off in normal use: with it
+on, a display that rolled back to an older build gets offered the package again at every check-in, and declines it.
 
 ## Risks and limits
 

@@ -1,6 +1,7 @@
 use hopaganda_proto::{
-    Announcement, Content, DeviceId, Error, Heartbeat, Information, MAX_PAIRS, MAX_RECORD_BYTES, Message, Operation,
-    RADIO_TARGET_BYTES, Report, ReportResult, Target, TextQr, Wifi, decode, decode_content, encode, encoded_len,
+    Align, Announcement, Content, DeviceId, Error, Heartbeat, Information, Ink, MAX_PAIRS, MAX_RECORD_BYTES, Message,
+    Operation, RADIO_TARGET_BYTES, Report, ReportResult, Target, TextQr, Wifi, decode, decode_content, encode,
+    encoded_len,
 };
 use std::borrow::Cow;
 
@@ -74,6 +75,10 @@ fn published_bytes_and_values_in_both_directions() {
                 password_label: Some("Key".into()),
                 scan_instruction: None,
                 show_logo: true,
+                heading_color: None,
+                label_color: None,
+                scan_color: None,
+                heading_align: None,
             }),
         ),
         content(
@@ -90,6 +95,40 @@ fn published_bytes_and_values_in_both_directions() {
             Operation::Information(Information {
                 title: "Info".into(),
                 pairs: vec![("A".into(), "1".into()), ("B".into(), "2".into())],
+            }),
+        ),
+        content(
+            DEFAULT,
+            8,
+            Operation::Wifi(Wifi {
+                ssid: "Guest".into(),
+                passphrase: "password".into(),
+                heading: None,
+                network_label: None,
+                password_label: Some("Key".into()),
+                scan_instruction: None,
+                show_logo: true,
+                heading_color: None,
+                label_color: Some(Ink::Red),
+                scan_color: Some(Ink::Blue),
+                heading_align: None,
+            }),
+        ),
+        content(
+            DEFAULT,
+            9,
+            Operation::Wifi(Wifi {
+                ssid: "Guest".into(),
+                passphrase: "password".into(),
+                heading: None,
+                network_label: None,
+                password_label: Some("Key".into()),
+                scan_instruction: None,
+                show_logo: true,
+                heading_color: None,
+                label_color: None,
+                scan_color: None,
+                heading_align: Some(Align::Right),
             }),
         ),
     ];
@@ -285,6 +324,37 @@ fn every_accepted_single_byte_mutation_is_canonical() {
             bytes[offset] = original;
         }
     }
+}
+
+#[test]
+fn wifi_colours_need_revision_2_and_valid_inks() {
+    let fixtures = vectors();
+    let coloured = fixtures[10].clone();
+    // The template revision byte, then the three colour options and the alignment option at the end.
+    let at = coloured.len() - 6;
+    assert_eq!(&coloured[13..14], &[2]);
+    // An ink index past green, a bad option byte, and revision 2 without any colour or alignment are refused.
+    let mut bad = coloured.clone();
+    bad[at + 2] = 5;
+    assert_eq!(decode(&bad), Err(Error::InvalidTag));
+    let mut bad = coloured.clone();
+    bad[at] = 2;
+    assert_eq!(decode(&bad), Err(Error::InvalidTag));
+    let mut plain = coloured[..at].to_vec();
+    plain.extend([0, 0, 0, 0]);
+    assert_eq!(decode(&plain), Err(Error::UnsupportedTemplate));
+    // An alignment past right is refused.
+    let mut aligned = fixtures[11].clone();
+    *aligned.last_mut().unwrap() = 3;
+    assert_eq!(decode(&aligned), Err(Error::InvalidTag));
+    // The revision 1 record with style bytes appended has trailing data.
+    let mut appended = fixtures[7].clone();
+    appended.extend([0, 1, 1, 1, 3, 0]);
+    assert_eq!(decode(&appended), Err(Error::TrailingBytes));
+    // Other templates stay at revision 1.
+    let mut text = fixtures[0].clone();
+    text[13] = 2;
+    assert_eq!(decode(&text), Err(Error::UnsupportedTemplate));
 }
 
 #[test]
