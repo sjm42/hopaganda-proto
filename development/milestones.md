@@ -25,7 +25,7 @@ own integration tests.
 
 Start with USB-powered Wio-LR2021 hardware. Once the protocol is stable, Linux renderer work may proceed independently. Rich rendering is not a gate for 0.1.0.
 
-- [ ] Build locally for `xtensa-esp32s3-espidf`. Record toolchain, firmware size, 16 MiB flash and 8 MiB PSRAM detection. Flash over native USB with the operator.
+- [x] Build locally for `xtensa-esp32s3-espidf`. Record toolchain, firmware size, 16 MiB flash and 8 MiB PSRAM detection. Flash over native USB with the operator.
 - [ ] Verify PCA9535, OLED, button and LED. Exercise preview, timeout, identification and degraded operation with an unavailable OLED. No Media HAT, active LoRa or BLE.
 - [ ] Test first-boot AP, three Wi-Fi profiles, Personal and Enterprise support, DHCP, fixed IPv4, automatic IPv6, manual NTP, recovery and confirmed reset. Test without Internet.
 - [ ] Exercise mobile-friendly administration, optional local authentication, REST, editor, welcome/default content, event log, diagnostics and development full backup/restore including dummy private keys.
@@ -34,11 +34,23 @@ Start with USB-powered Wio-LR2021 hardware. Once the protocol is stable, Linux r
 - [ ] Disconnect Wi-Fi, NTP and broker in turn. Verify recovery with no reboot loops. Test storage failure and rollback-safe migration.
 - [ ] Test development OTA between two compatible builds, same-version reinstall, rejection of older ordinary updates and rollback after failed self-test. Record heap/stack, flash use and outstanding risks.
 
+Status 2026-12-18: the relay runs daily on one board with station Wi-Fi, manual NTP, the web interface and OLED. OTA
+over HTTP between two builds works. The remaining boxes need their listed checks; see the relay's
+[hardware evidence](https://github.com/sjm42/hopaganda-relay/blob/master/docs/bring-up.md#hardware-evidence).
+
 ## Relay 0.2.0 · standalone external signs
 
-- [ ] Linux previews and deterministic E1002 pixels, JetBrains Mono, markup, optional logo and QR codes. Decode fixtures independently, then scan real panels.
-- [ ] Display wake/sleep experiment, BLE discovery and pairing, persistent association and full frame exchange. Verify offline recovery, deduplication, delayed reports and manual maintenance.
+- [x] Linux previews and deterministic E1002 pixels, JetBrains Mono, markup, optional logo and QR codes. Decode fixtures independently, then scan real panels.
+- [x] Display wake/sleep experiment, BLE discovery and pairing, persistent association and full frame exchange. Verify offline recovery, deduplication, delayed reports and manual maintenance.
 - [ ] Measure active time, sleep current when feasible, transfer time, refresh time, Wi-Fi coexistence and resource costs before claiming capacity. Test multiple signs. E1001 remains deferred.
+
+Status 2026-12-18, one relay and one E1002: all five templates, `[center]` and the relay's Preview drew as
+previewed. A phone joined the guest network from the Wi-Fi QR code on the panel. Pairing, check-ins, delivery,
+`Current` answers, removal, BLE time hand-over and signal reports work. With the relay off, the display kept its
+picture, survived a power cycle and recovered at the first check-in after the relay returned. Display OTA over HTTP
+works. Measured so far: a full refresh takes 33 s, a check-in visit 0.8 s, rendering on the relay about 0.9 s with
+about 80 KiB of its 192 KiB stack. A 5,210-byte frame took 2.8 s over BLE. Open: sleep current, Wi-Fi coexistence
+under load, a second display, and a longer range test.
 
 ## Relay 0.3.0 · managed installation
 
@@ -48,5 +60,10 @@ Start with USB-powered Wio-LR2021 hardware. Once the protocol is stable, Linux r
 ## Relay 0.4.0 · private radio extension
 
 - [ ] Provision over Wi-Fi. Test one bridge and one remote relay. Measure payload and delivery constraints before choosing framing, retry and rekey policies.
+
+## Unscheduled
+
+- [ ] Display firmware through the relay over BLE. See the [analysis](display-ota.md); start with the throughput
+  measurement it proposes.
 
 No CI, Docker workflow or per-task paperwork required. Use [handover guidance](collaboration.md) and keep phase-specific measurements near the relevant component.

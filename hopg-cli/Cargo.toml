@@ -1,6 +1,6 @@
 [package]
 name = "hopg-cli"
-version = "0.1.0"
+version = "0.2.0"
 license = "MIT"
 edition = "2024"
 publish = false
@@ -9,3 +9,6 @@ publish = false
 hopaganda-proto = { path = "..", features = ["json"] }
 serde_json = "1"
 serde = { version = "1", features = ["derive"] }
+# Display firmware packages: zlib blocks and the image digest.
+miniz_oxide = "0.9"
+sha2 = "0.11"

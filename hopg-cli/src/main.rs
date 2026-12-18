@@ -11,6 +11,7 @@ const USAGE: &str = "hopg-cli encode [--hex] | size       < full-content.json
 hopg-cli decode [--hex]              < record
 hopg-cli publish ID postcard|json|text [--dry-run] < payload
 hopg-cli observe ID [--stdin]
+hopg-cli pack-firmware IMAGE PACKAGE [MODEL]   display firmware for relays to offer; MODEL defaults to E1002
 Set HOPG_HOST for live MQTT. HOPG_PORT, HOPG_CA and HOPG_ROOT are optional.
 TLS is the default. Set HOPG_PLAINTEXT=1 only on an isolated development network.
 Publish reads raw Postcard, REST editor JSON or literal UTF-8. Observe reads Mosquitto %t<TAB>%x with --stdin.";
@@ -227,10 +228,50 @@ fn run() -> Result<()> {
                 _ => return Err(USAGE.into()),
             }
         }
+        ["pack-firmware", image, package] | ["pack-firmware", image, package, _] => {
+            let model = args.get(3).copied().unwrap_or("E1002");
+            let image = std::fs::read(image)?;
+            let packed = pack_firmware(&image, model)?;
+            std::fs::write(package, &packed)?;
+            let (_, version) = wire::firmware::app_descriptor(&image).ok_or("no application descriptor")?;
+            println!(
+                "{package}: {model} firmware {version}, {} image bytes packed into {} ({:.0} %)",
+                image.len(),
+                packed.len(),
+                packed.len() as f64 * 100.0 / image.len() as f64
+            );
+        }
         ["--help"] | ["-h"] => println!("{USAGE}"),
         _ => return Err(USAGE.into()),
     }
     Ok(())
+}
+
+/// A display firmware package: each 64 KiB block of the image as its own zlib stream, behind the header.
+fn pack_firmware(image: &[u8], model: &str) -> Result<Vec<u8>> {
+    use sha2::{Digest, Sha256};
+    use wire::firmware::{BLOCK_BYTES, DISPLAY_PROJECT, MAX_IMAGE_BYTES, app_descriptor, encode_header};
+    let (project, version) = app_descriptor(image).ok_or("not an ESP-IDF application image")?;
+    if project != DISPLAY_PROJECT {
+        return Err(format!("{project} is not display firmware").into());
+    }
+    if image.is_empty() || image.len() > MAX_IMAGE_BYTES as usize {
+        return Err("image size out of range".into());
+    }
+    let blocks: Vec<Vec<u8>> = image
+        .chunks(BLOCK_BYTES as usize)
+        .map(|block| miniz_oxide::deflate::compress_to_vec_zlib(block, 10))
+        .collect();
+    let lengths: Vec<u32> = blocks.iter().map(|b| b.len() as u32).collect();
+    let digest: [u8; 32] = Sha256::digest(image).into();
+    let mut package = encode_header(model, project, version, image.len() as u32, &digest, &lengths)?;
+    for block in blocks {
+        package.extend(block);
+    }
+    if package.len() > wire::firmware::MAX_PACKAGE_BYTES as usize {
+        return Err("package too large".into());
+    }
+    Ok(package)
 }
 
 fn main() -> std::process::ExitCode {
@@ -265,6 +306,33 @@ mod tests {
         );
         assert!(unhex(b"aa b").is_err());
         assert!(unhex(b"zy").is_err());
+    }
+
+    #[test]
+    fn firmware_packages_inflate_to_the_image() {
+        use wire::firmware::{BLOCK_BYTES, Header};
+        let mut image: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
+        image[0] = 0xe9;
+        image[32..36].copy_from_slice(&0xabcd_5432u32.to_le_bytes());
+        image[48..112].fill(0);
+        image[48..53].copy_from_slice(b"0.2.1");
+        image[80..97].copy_from_slice(b"hopaganda-display");
+        let package = pack_firmware(&image, "E1002").unwrap();
+        let header = Header::parse(&package).unwrap();
+        assert_eq!((header.version, header.block_count()), ("0.2.1", 4));
+        assert_eq!(header.package_bytes(), package.len() as u64);
+        let mut at = header.header_bytes as usize;
+        let mut inflated = Vec::new();
+        for index in 0..header.block_count() {
+            let stream = &package[at..at + header.stream_bytes(index) as usize];
+            let block = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(stream, BLOCK_BYTES as usize).unwrap();
+            assert_eq!(block.len() as u32, header.image_block_bytes(index));
+            inflated.extend(block);
+            at += stream.len();
+        }
+        assert_eq!(inflated, image);
+        image[80] = b'x';
+        assert!(pack_firmware(&image, "E1002").is_err());
     }
 
     #[test]

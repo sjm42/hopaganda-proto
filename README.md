@@ -46,6 +46,7 @@ This library has no flashable image. The first physical demonstration will use t
 | Who can join, configure or revoke a device? | [Enrollment and ownership](docs/enrollment.md) |
 | Where do keys live, and how does restore work? | [Security and full backups](docs/security.md) |
 | How does a sign check in and receive pixels? | [Rendering and BLE delivery contract](docs/rendering.md) |
+| How does a display pair with its relay over BLE? | [BLE link: GATT, passkey binding and check-in](docs/link.md) |
 | How small should a directive be? | [Radio budget and deferred transport](docs/lora.md) |
 | What should we build first? | [Milestones and acceptance tests](development/milestones.md) |
 | How do contributors coordinate and review? | [Collaboration and reusable prompts](development/collaboration.md) · [General review](development/review.md) |

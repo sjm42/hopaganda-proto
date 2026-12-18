@@ -28,7 +28,7 @@ Physical recovery permits Wi-Fi profiles, enterprise authentication, IP, DNS and
 
 ## Bind a display
 
-The relay advertises as BLE peripheral and GATT server. The waking sign scans as central and initiates the connection. During physical enrollment only explicitly enabled relays are candidates. Confirm the selected pair with matching numbers. Use authenticated pairing and persistent bonding. An advertised address is not proof of identity.
+The relay advertises as BLE peripheral and GATT server. The waking display scans as central and initiates the connection. During physical enrollment only explicitly enabled relays are candidates. Confirm the selected pair with passkey entry: the display shows a six-digit code and the operator types it on the relay. Use LE Secure Connections pairing and persistent bonding. An advertised address is not proof of identity. See the [BLE link](link.md) for the exact sequence and messages.
 
 The relay records the factory ID, model, physical dimensions, pixel format and palette, partial-refresh support, power/battery/button capabilities and firmware version. Refresh capabilities after relevant upgrades. Report unsupported models once and leave them inactive.
 

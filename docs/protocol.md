@@ -5,7 +5,7 @@ match the Linux tests. Rich layouts and later categories remain proposals. No re
 
 ## First portable implementation
 
-The library implements categories 0–2 with PlainText (ID 1, revision 1), RemoveOverride and Blank. The assigned numbers below
+The library implements categories 0–2 with templates 1–5 (revision 1), RemoveOverride and Blank. The assigned numbers below
 are the development checkpoint for this subset. Keep rich templates and other categories reserved. The strict
 decoder rejects unsupported template ID/revision pairs. A future pending store may preserve a complete bounded
 record separately. Never treat a malformed known template as an opaque success.
@@ -61,7 +61,9 @@ Reject unimplemented categories. Reserved values do not authorize actions or spe
 | 4 | TextQr | body, literal QR text |
 | 5 | Information | title, bounded sequence of pairs of label and value strings |
 
-All text fields are strings. An absent label selects the template default. SSIDs, passwords and QR text are literal. Use booleans encoded as 0 or 1. Unknown templates can be retained as pending opaque **bounded application records** when the outer header is supported. Never execute or interpret unknown data. Downloadable layouts and their schemas are deferred. No arbitrary binary content, file uploads, language identifier or deltas.
+All text fields are strings. Options use 0 for absent or 1 then the value; `show_logo` is one byte 0 or 1. Information
+pairs are a varint count, at most 64, then label and value strings in turn. An absent label selects the template
+default. SSIDs, passwords and QR text are literal. Use booleans encoded as 0 or 1. Unknown templates can be retained as pending opaque **bounded application records** when the outer header is supported. Never execute or interpret unknown data. Downloadable layouts and their schemas are deferred. No arbitrary binary content, file uploads, language identifier or deltas.
 
 `RemoveOverride` has no further fields. For a display, resume inheritance. For a relay, remove its default and resolve the configured welcome or identification screen. `Blank` is a persistent explicit empty screen. Neither removes enrollment. A zero-byte MQTT publication is never a clear directive.
 
@@ -92,6 +94,10 @@ These hand-derived examples are the [binary test fixtures](../tests/wire.rs). Sp
 | Blank display `aabbccddeeff` at revision 3 | `01 00 01 aa bb cc dd ee ff 03 00 02` |
 | Relay accepted first example | `01 01 00 11 22 33 44 55 00 00 11 22 33 44 55 01 00` |
 | Heartbeat, uptime 300 s, RSSI −55, zero signs | `01 02 00 11 22 33 44 55 ac 02 01 c9 00` |
+| Announcement `Hi`, body `Yo`, footer `!`, revision 4 | `01 00 00 00 11 22 33 44 55 04 00 00 02 01 02 48 69 02 59 6f 01 01 21` |
+| Wifi `Guest`/`password`, password label `Key`, logo, revision 5 | `01 00 00 00 11 22 33 44 55 05 00 00 03 01 05 47 75 65 73 74 08 70 61 73 73 77 6f 72 64 00 00 01 03 4b 65 79 00 01` |
+| TextQr body `Hi`, QR `x`, revision 6 | `01 00 00 00 11 22 33 44 55 06 00 00 04 01 02 48 69 01 78` |
+| Information `Info`, pairs A=1 and B=2, revision 7 | `01 00 00 00 11 22 33 44 55 07 00 00 05 01 04 49 6e 66 6f 02 01 41 01 31 01 42 01 32` |
 
 The first vector maps to this full-record JSON form. Use the same shape for control operations with
 `"operation": "remove_override"` or `"operation": "blank"` and omit both template fields and `values`.
@@ -113,6 +119,18 @@ never a complete wire record.
   "values": {"text": "Hi"}
 }
 ```
+
+`values` is an object with the template's fields by name. Optional fields may be omitted.
+
+| ID | `values` |
+|---|---|
+| 1 | `{"text": "…"}` |
+| 2 | `{"title": "…", "body": "…", "footer": "…"}` |
+| 3 | `{"ssid": "…", "passphrase": "…", "heading", "network_label", "password_label", "scan_instruction": "…", "show_logo": true}` |
+| 4 | `{"body": "…", "qr_text": "…"}` |
+| 5 | `{"title": "…", "pairs": [["label", "value"], …]}`, at most 64 pairs |
+
+Information pairs are the only arrays. A record or `values` given as an array is rejected.
 
 Decode every vector and compare re-encoded bytes. Test truncated tails, a trailing byte, unsupported version, wrong target, corrupted UTF-8, unknown operation, zero revision and varint overflow. Do not generate the expected bytes with the same encoder under test.
 

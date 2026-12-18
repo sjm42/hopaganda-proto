@@ -91,3 +91,73 @@ fn check_escaped_size_without_rejecting_literals_or_surrogate_pairs() {
     });
     assert_eq!(json::encode(&output), Err(Error::TooLarge));
 }
+
+fn template_record(id: u16, values: &str) -> String {
+    format!(
+        r#"{{"version":1,"category":"content","target":{{"relay":"001122334455"}},"revision":9,"issued_at":null,
+        "operation":"set","template_id":{id},"template_revision":1,"values":{values}}}"#
+    )
+}
+
+#[test]
+fn template_values_round_trip_through_json_and_wire() {
+    for (id, values) in [
+        (2, r#"{"title":"Hi","body":"Yo","footer":"!"}"#),
+        (2, r#"{"title":"Hi","body":"Yo"}"#),
+        (
+            3,
+            r#"{"ssid":"Guest","passphrase":"password","password_label":"Key","show_logo":true}"#,
+        ),
+        (4, r#"{"body":"Hi","qr_text":"x"}"#),
+        (5, r#"{"title":"Info","pairs":[["A","1"],["B","2"]]}"#),
+    ] {
+        let record = template_record(id, values);
+        let message = json::decode(record.as_bytes()).unwrap();
+        let Message::Content(content) = &message else { panic!() };
+        assert_eq!(content.operation.template(), Some((id, 1)));
+        let wire = encode(&message).unwrap();
+        assert_eq!(hopaganda_proto::decode(&wire).unwrap(), message);
+        assert_eq!(
+            json::decode(json::encode(&message).unwrap().as_bytes()),
+            Ok(message.clone())
+        );
+        // The editor helpers see the same values.
+        let (tid, revision, object) = json::values(&content.operation).unwrap().unwrap();
+        assert_eq!(
+            json::operation(tid, revision, object),
+            Ok(content.operation.clone().into_owned())
+        );
+    }
+}
+
+#[test]
+fn template_values_are_strict() {
+    for (id, values, error) in [
+        (2, r#"["Hi","Yo",null]"#, Error::InvalidJson),
+        (2, r#"{"title":"Hi"}"#, Error::InvalidJson),
+        (2, r#"{"title":"Hi","body":"Yo","extra":1}"#, Error::InvalidJson),
+        (2, r#"{"title":"Hi","body":"Yo","body":"No"}"#, Error::InvalidJson),
+        (
+            5,
+            r#"{"title":"Info","pairs":[["A","1"]],"pairs":[]}"#,
+            Error::InvalidJson,
+        ),
+        (
+            3,
+            r#"{"ssid":"Guest","passphrase":"p","show_logo":"yes"}"#,
+            Error::InvalidJson,
+        ),
+        (5, r#"{"title":"Info","pairs":[["A"]]}"#, Error::InvalidJson),
+        (6, r#"{"text":"Hi"}"#, Error::UnsupportedTemplate),
+    ] {
+        assert_eq!(
+            json::decode(template_record(id, values).as_bytes()),
+            Err(error),
+            "{values}"
+        );
+    }
+    let pairs = vec![r#"["a","b"]"#; 65].join(",");
+    let record = template_record(5, &format!(r#"{{"title":"Info","pairs":[{pairs}]}}"#));
+    assert_eq!(json::decode(record.as_bytes()), Err(Error::TooLarge));
+    assert_eq!(json::decode(b"[1]"), Err(Error::InvalidJson));
+}

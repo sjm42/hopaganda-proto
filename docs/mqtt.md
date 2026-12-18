@@ -12,7 +12,7 @@ All rows are relative to the root. Desired content and settings travel toward th
 |---|---|---:|---|
 | `relay/R/set` | Default content, Postcard | 1 | Yes |
 | `display/D/set` | Individual content, Postcard | 1 | Yes |
-| `relay/R/set/json`, `display/D/set/json` | Standalone JSON content | 1 | Optional |
+| `relay/R/set/json`, `display/D/set/json` | Standalone JSON content, any template with its `values` | 1 | Optional |
 | `relay/R/set/text`, `display/D/set/text` | Standalone plain UTF-8 with markup | 1 | Optional |
 | `relay/R/availability` | `online` or `offline` | 1 | Yes |
 | `relay/R/status` | Latest heartbeat and capabilities as supported | 1 | Yes |

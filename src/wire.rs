@@ -1,9 +1,10 @@
 //! Schema-specific Postcard subset. All assigned enum indices fit a single
 //! varint byte. Keep their wire values independent of Rust declaration order.
-use alloc::vec::Vec;
+use alloc::{borrow::Cow, vec::Vec};
 
 use crate::{
-    Content, DeviceId, Error, Heartbeat, MAX_RECORD_BYTES, Message, Operation, Report, ReportResult, Target, VERSION,
+    Announcement, Content, DeviceId, Error, Heartbeat, Information, MAX_PAIRS, MAX_RECORD_BYTES, Message, Operation,
+    Report, ReportResult, Target, TextQr, VERSION, Wifi,
 };
 
 const CONTENT: u8 = 0;
@@ -15,6 +16,10 @@ const SET: u8 = 0;
 const REMOVE: u8 = 1;
 const BLANK: u8 = 2;
 pub(crate) const PLAIN_TEXT: u16 = 1;
+const ANNOUNCEMENT: u16 = 2;
+const WIFI: u16 = 3;
+const TEXT_QR: u16 = 4;
+const INFORMATION: u16 = 5;
 pub(crate) const TEMPLATE_REVISION: u16 = 1;
 
 fn revision(value: u64) -> Result<u64, Error> {
@@ -56,12 +61,33 @@ pub fn encode(message: &Message<'_>) -> Result<Vec<u8>, Error> {
     Ok(output)
 }
 
-fn varint(mut value: u64, emit: &mut impl FnMut(&[u8])) {
+pub(crate) fn varint(mut value: u64, emit: &mut impl FnMut(&[u8])) {
     while value >= 128 {
         emit(&[value as u8 | 0x80]);
         value >>= 7;
     }
     emit(&[value as u8]);
+}
+
+fn string(text: &str, emit: &mut impl FnMut(&[u8])) {
+    varint(text.len() as u64, emit);
+    emit(text.as_bytes());
+}
+
+fn optional(text: &Option<Cow<'_, str>>, emit: &mut impl FnMut(&[u8])) {
+    match text {
+        Some(text) => {
+            emit(&[1]);
+            string(text, emit);
+        }
+        None => emit(&[0]),
+    }
+}
+
+fn set(template: u16, emit: &mut impl FnMut(&[u8])) {
+    emit(&[SET]);
+    varint(template.into(), emit);
+    varint(TEMPLATE_REVISION.into(), emit);
 }
 
 fn target(value: Target, emit: &mut impl FnMut(&[u8])) {
@@ -85,14 +111,44 @@ fn write(message: &Message<'_>, mut emit: impl FnMut(&[u8])) -> Result<(), Error
             }
             match &content.operation {
                 Operation::PlainText(text) => {
-                    emit(&[SET]);
-                    varint(PLAIN_TEXT.into(), &mut emit);
-                    varint(TEMPLATE_REVISION.into(), &mut emit);
-                    varint(text.len() as u64, &mut emit);
-                    emit(text.as_bytes());
+                    set(PLAIN_TEXT, &mut emit);
+                    string(text, &mut emit);
                 }
                 Operation::RemoveOverride => emit(&[REMOVE]),
                 Operation::Blank => emit(&[BLANK]),
+                Operation::Announcement(a) => {
+                    set(ANNOUNCEMENT, &mut emit);
+                    string(&a.title, &mut emit);
+                    string(&a.body, &mut emit);
+                    optional(&a.footer, &mut emit);
+                }
+                Operation::Wifi(w) => {
+                    set(WIFI, &mut emit);
+                    string(&w.ssid, &mut emit);
+                    string(&w.passphrase, &mut emit);
+                    optional(&w.heading, &mut emit);
+                    optional(&w.network_label, &mut emit);
+                    optional(&w.password_label, &mut emit);
+                    optional(&w.scan_instruction, &mut emit);
+                    emit(&[u8::from(w.show_logo)]);
+                }
+                Operation::TextQr(t) => {
+                    set(TEXT_QR, &mut emit);
+                    string(&t.body, &mut emit);
+                    string(&t.qr_text, &mut emit);
+                }
+                Operation::Information(i) => {
+                    if i.pairs.len() > MAX_PAIRS {
+                        return Err(Error::TooLarge);
+                    }
+                    set(INFORMATION, &mut emit);
+                    string(&i.title, &mut emit);
+                    varint(i.pairs.len() as u64, &mut emit);
+                    for (label, value) in &i.pairs {
+                        string(label, &mut emit);
+                        string(value, &mut emit);
+                    }
+                }
             }
         }
         Message::Report(report) => {
@@ -179,16 +235,16 @@ pub fn decode_content(bytes: &[u8], expected: Target) -> Result<Content<'_>, Err
     }
 }
 
-struct Reader<'a>(&'a [u8]);
+pub(crate) struct Reader<'a>(pub(crate) &'a [u8]);
 
 impl<'a> Reader<'a> {
-    fn byte(&mut self) -> Result<u8, Error> {
+    pub(crate) fn byte(&mut self) -> Result<u8, Error> {
         let (&first, rest) = self.0.split_first().ok_or(Error::Truncated)?;
         self.0 = rest;
         Ok(first)
     }
 
-    fn id(&mut self) -> Result<DeviceId, Error> {
+    pub(crate) fn id(&mut self) -> Result<DeviceId, Error> {
         let (id, rest) = self.0.split_first_chunk().ok_or(Error::Truncated)?;
         self.0 = rest;
         Ok(DeviceId(*id))
@@ -202,7 +258,7 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn present(&mut self) -> Result<bool, Error> {
+    pub(crate) fn present(&mut self) -> Result<bool, Error> {
         match self.byte()? {
             0 => Ok(false),
             1 => Ok(true),
@@ -210,7 +266,7 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn varint(&mut self) -> Result<u64, Error> {
+    pub(crate) fn varint(&mut self) -> Result<u64, Error> {
         let mut value = 0;
         for shift in (0..64).step_by(7) {
             let byte = self.byte()?;
@@ -229,24 +285,69 @@ impl<'a> Reader<'a> {
         Err(Error::InvalidVarint)
     }
 
-    fn u16(&mut self) -> Result<u16, Error> {
+    pub(crate) fn u16(&mut self) -> Result<u16, Error> {
         self.varint()?.try_into().map_err(|_| Error::InvalidVarint)
+    }
+
+    fn string(&mut self) -> Result<Cow<'a, str>, Error> {
+        let length = self.varint()?;
+        if length > MAX_RECORD_BYTES as u64 {
+            return Err(Error::TooLarge);
+        }
+        let (bytes, rest) = self.0.split_at_checked(length as usize).ok_or(Error::Truncated)?;
+        self.0 = rest;
+        Ok(str::from_utf8(bytes).map_err(|_| Error::InvalidUtf8)?.into())
+    }
+
+    fn optional(&mut self) -> Result<Option<Cow<'a, str>>, Error> {
+        if self.present()? {
+            Ok(Some(self.string()?))
+        } else {
+            Ok(None)
+        }
     }
 
     fn operation(&mut self) -> Result<Operation<'a>, Error> {
         match self.byte()? {
             SET => {
-                if (self.u16()?, self.u16()?) != (PLAIN_TEXT, TEMPLATE_REVISION) {
+                let (template, revision) = (self.u16()?, self.u16()?);
+                if revision != TEMPLATE_REVISION {
                     return Err(Error::UnsupportedTemplate);
                 }
-                let length = self.varint()?;
-                if length > MAX_RECORD_BYTES as u64 {
-                    return Err(Error::TooLarge);
-                }
-                let (bytes, rest) = self.0.split_at_checked(length as usize).ok_or(Error::Truncated)?;
-                self.0 = rest;
-                let text = str::from_utf8(bytes).map_err(|_| Error::InvalidUtf8)?;
-                Ok(Operation::PlainText(text.into()))
+                Ok(match template {
+                    PLAIN_TEXT => Operation::PlainText(self.string()?),
+                    ANNOUNCEMENT => Operation::Announcement(Announcement {
+                        title: self.string()?,
+                        body: self.string()?,
+                        footer: self.optional()?,
+                    }),
+                    WIFI => Operation::Wifi(Wifi {
+                        ssid: self.string()?,
+                        passphrase: self.string()?,
+                        heading: self.optional()?,
+                        network_label: self.optional()?,
+                        password_label: self.optional()?,
+                        scan_instruction: self.optional()?,
+                        show_logo: self.present()?,
+                    }),
+                    TEXT_QR => Operation::TextQr(TextQr {
+                        body: self.string()?,
+                        qr_text: self.string()?,
+                    }),
+                    INFORMATION => {
+                        let title = self.string()?;
+                        let count = self.varint()?;
+                        if count > MAX_PAIRS as u64 {
+                            return Err(Error::TooLarge);
+                        }
+                        let mut pairs = Vec::with_capacity(count as usize);
+                        for _ in 0..count {
+                            pairs.push((self.string()?, self.string()?));
+                        }
+                        Operation::Information(Information { title, pairs })
+                    }
+                    _ => return Err(Error::UnsupportedTemplate),
+                })
             }
             REMOVE => Ok(Operation::RemoveOverride),
             BLANK => Ok(Operation::Blank),

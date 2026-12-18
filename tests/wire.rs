@@ -1,6 +1,6 @@
 use hopaganda_proto::{
-    Content, DeviceId, Error, Heartbeat, MAX_RECORD_BYTES, Message, Operation, RADIO_TARGET_BYTES, Report,
-    ReportResult, Target, decode, decode_content, encode, encoded_len,
+    Announcement, Content, DeviceId, Error, Heartbeat, Information, MAX_PAIRS, MAX_RECORD_BYTES, Message, Operation,
+    RADIO_TARGET_BYTES, Report, ReportResult, Target, TextQr, Wifi, decode, decode_content, encode, encoded_len,
 };
 use std::borrow::Cow;
 
@@ -54,6 +54,44 @@ fn published_bytes_and_values_in_both_directions() {
             rssi_dbm: Some(-55),
             enrolled_count: 0,
         }),
+        content(
+            DEFAULT,
+            4,
+            Operation::Announcement(Announcement {
+                title: "Hi".into(),
+                body: "Yo".into(),
+                footer: Some("!".into()),
+            }),
+        ),
+        content(
+            DEFAULT,
+            5,
+            Operation::Wifi(Wifi {
+                ssid: "Guest".into(),
+                passphrase: "password".into(),
+                heading: None,
+                network_label: None,
+                password_label: Some("Key".into()),
+                scan_instruction: None,
+                show_logo: true,
+            }),
+        ),
+        content(
+            DEFAULT,
+            6,
+            Operation::TextQr(TextQr {
+                body: "Hi".into(),
+                qr_text: "x".into(),
+            }),
+        ),
+        content(
+            DEFAULT,
+            7,
+            Operation::Information(Information {
+                title: "Info".into(),
+                pairs: vec![("A".into(), "1".into()), ("B".into(), "2".into())],
+            }),
+        ),
     ];
     let fixtures = vectors();
     assert_eq!(fixtures.len(), expected.len());
@@ -88,7 +126,7 @@ fn reject_invalid_headers_tags_and_values() {
         (0, 9, 0, Error::ZeroRevision),
         (0, 10, 2, Error::InvalidTag),
         (0, 11, 3, Error::InvalidTag),
-        (0, 12, 2, Error::UnsupportedTemplate),
+        (0, 12, 6, Error::UnsupportedTemplate),
         (0, 13, 2, Error::UnsupportedTemplate),
         (0, 14, 3, Error::Truncated),
         (0, 15, 0xff, Error::InvalidUtf8),
@@ -245,6 +283,39 @@ fn every_accepted_single_byte_mutation_is_canonical() {
                 }
             }
             bytes[offset] = original;
+        }
+    }
+}
+
+#[test]
+fn template_fields_are_checked() {
+    let fixtures = vectors();
+    // Wifi show_logo must be 0 or 1; an Information count above the limit is rejected before reading pairs.
+    let mut wifi = fixtures[7].clone();
+    *wifi.last_mut().unwrap() = 2;
+    assert_eq!(decode(&wifi), Err(Error::InvalidTag));
+    let mut info = fixtures[9].clone();
+    info[19] = MAX_PAIRS as u8 + 1;
+    assert_eq!(decode(&info), Err(Error::TooLarge));
+    let many = Information {
+        title: "".into(),
+        pairs: vec![("".into(), "".into()); MAX_PAIRS + 1],
+    };
+    assert_eq!(
+        encode(&content(DEFAULT, 1, Operation::Information(many))),
+        Err(Error::TooLarge)
+    );
+    // Unassigned template and revision.
+    let mut text = fixtures[0].clone();
+    text[13] = 2;
+    assert_eq!(decode(&text), Err(Error::UnsupportedTemplate));
+}
+
+#[test]
+fn owned_operations_keep_every_field() {
+    for bytes in vectors() {
+        if let Ok(Message::Content(c)) = decode(&bytes) {
+            assert_eq!(c.operation.clone().into_owned(), c.operation);
         }
     }
 }

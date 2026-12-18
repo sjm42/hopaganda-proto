@@ -1,6 +1,6 @@
 # From directive to physical display
 
-The [renderer](https://github.com/sjm42/hopaganda-render/blob/master/docs/rendering.md) owns typography and produces canonical pixels. The [display](https://github.com/sjm42/hopaganda-display/blob/master/docs/firmware-design.md) owns controller encoding, power and physical refresh. This is the shared boundary for the external display milestone. BLE service UUIDs, chunk layout, MTU and retry timing await measurements.
+The [renderer](https://github.com/sjm42/hopaganda-render/blob/master/docs/rendering.md) owns typography and produces canonical pixels. The [display](https://github.com/sjm42/hopaganda-display/blob/master/docs/firmware-design.md) owns controller encoding, power and physical refresh. This is the shared boundary for the external display milestone. The [BLE link](link.md) defines the service, pairing, check-in greeting and frame transfer. Chunk size and retry timing still await battery and range measurements.
 
 ## Inputs and output identity
 
@@ -25,7 +25,7 @@ Produce a single zlib-wrapped DEFLATE stream of the pixels, with no preset dicti
 ## Check-in sequence
 
 1. Relay advertises. Sign wakes on timer or button, discovers its bound relay, connects as BLE central and GATT client, then authenticates. Report ID, configuration and applied revisions, valid local fingerprint or missing-frame indication, battery/power information, last refresh reason and capabilities when needed.
-2. Reconcile independent configuration changes. If render inputs are unchanged and a verified local frame matches the known fingerprint, skip rendering and transfer. If needed, render into temporary memory and compare fingerprints. The relay stores input identities and fingerprints, never a cache of rendered frames.
+2. Reconcile independent configuration changes. If render inputs are unchanged and a verified local frame matches the known fingerprint, skip rendering and transfer. If needed, render into temporary memory and compare fingerprints. The relay stores input identities and fingerprints, never a cache of rendered frames. It may hold the frame for the current content in RAM while offering it, and renders again after a restart.
 3. Identical pixels let the sign acknowledge the new revision immediately, without rewriting pixels or refreshing. A missing or corrupt local frame always requires a full transfer, even at equal revision.
 4. Send a bounded complete compressed frame when required. An interrupted or invalid transfer must leave a usable previous frame intact. Release temporary relay memory after transfer. Retry latest state at a future check-in.
 5. The sign confirms **transferred** only after verification and durable storage. Disconnect before the lengthy panel operation. Mark **applied** after the panel completes its update and report at the next ordinary check-in. Never infer physical refresh from a broker or GATT acknowledgement.

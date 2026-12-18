@@ -1,0 +1,574 @@
+// SPDX-License-Identifier: MIT
+//! BLE link between a display and its relay, version 1 (development draft).
+//!
+//! The relay is the GATT server. A display connects, encrypts with its bond and runs exchanges on one characteristic:
+//! it writes a [`Request`] and then reads the [`Response`] to that request. Messages use the same Postcard subset as
+//! application records but are versioned separately and never travel beyond the BLE link. See `docs/link.md`.
+use alloc::vec::Vec;
+
+use crate::{
+    DeviceId, Error,
+    wire::{Reader, varint},
+};
+
+pub const LINK_VERSION: u8 = 1;
+/// Largest request or response, which is the largest ATT attribute value.
+pub const MAX_LINK_BYTES: usize = 512;
+/// Primary service, advertised by every relay as 128-bit service data.
+pub const SERVICE_UUID: &str = "735b73de-276c-480c-b034-1d5372caf219";
+/// The exchange characteristic: write a request, then read its response. Requires an authenticated, encrypted link.
+pub const EXCHANGE_UUID: &str = "9709b08c-00b3-4fb4-b79b-8535f8e50f85";
+/// Service data flag: the relay currently accepts one new display.
+pub const ADVERTISE_ENROLLING: u8 = 0x01;
+pub const MAX_MODEL_BYTES: usize = 16;
+pub const MAX_FIRMWARE_BYTES: usize = 32;
+/// Largest frame data in one [`Response::Chunk`], so the whole response stays within [`MAX_LINK_BYTES`].
+pub const MAX_CHUNK_BYTES: usize = 480;
+/// Largest compressed frame stream a relay may offer.
+pub const MAX_STREAM_BYTES: u32 = 256 * 1024;
+
+const HELLO: u8 = 0;
+const SYNC: u8 = 1;
+const FETCH: u8 = 2;
+const STORED: u8 = 3;
+const FIRMWARE: u8 = 4;
+const FIRMWARE_FETCH: u8 = 5;
+const WELCOME: u8 = 0;
+const REJECTED: u8 = 1;
+const OFFER: u8 = 2;
+const CURRENT: u8 = 3;
+const CHUNK: u8 = 4;
+const ACK: u8 = 5;
+const FIRMWARE_OFFER: u8 = 6;
+
+/// Service data that a relay advertises under [`SERVICE_UUID`]: link version, then flags.
+pub fn advertisement(enrolling: bool) -> [u8; 2] {
+    [LINK_VERSION, if enrolling { ADVERTISE_ENROLLING } else { 0 }]
+}
+
+/// Whether advertised service data comes from a compatible relay and, if so, whether it is enrolling.
+pub fn parse_advertisement(data: &[u8]) -> Option<bool> {
+    match data {
+        [LINK_VERSION, flags, ..] => Some(flags & ADVERTISE_ENROLLING != 0),
+        _ => None,
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Request<'a> {
+    /// First request of every connection.
+    Hello(Hello<'a>),
+    /// After `Welcome { Known }`: which frame should the display hold?
+    Sync,
+    /// Frame data of the offered revision, from a byte offset in its compressed stream.
+    Fetch { revision: u64, offset: u32 },
+    /// The display verified and durably stored this frame, or adopted the revision for identical pixels.
+    Stored(FrameState),
+    /// After `Welcome { Known }`: is there display firmware on offer? Answered with `Firmware` or `Current`.
+    Firmware,
+    /// Bytes of the offered firmware package, named by its SHA-256, from a byte offset. Answered with `Chunk`.
+    FirmwareFetch { digest: [u8; 32], offset: u32 },
+}
+
+/// A display's identity, capabilities and state, sent at every check-in.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Hello<'a> {
+    pub display: DeviceId,
+    pub model: &'a str,
+    pub firmware: &'a str,
+    pub width: u16,
+    pub height: u16,
+    /// Canonical pixel format ID from the frame contract, 1–3.
+    pub format: u8,
+    pub features: Features,
+    /// The verified frame the display holds.
+    pub stored: Option<FrameState>,
+    /// The frame physically on the panel, after a completed refresh.
+    pub applied: Option<FrameState>,
+    pub battery_mv: Option<u16>,
+    pub start: Start,
+    /// How strongly the display receives the relay on this link, in dBm (−127 to +20), so the relay sees both ends.
+    pub relay_rssi_dbm: Option<i8>,
+}
+
+/// Received signal strengths a BLE controller reports; 127 means unavailable.
+pub const RSSI_DBM: core::ops::RangeInclusive<i8> = -127..=20;
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Features(pub u32);
+
+impl Features {
+    pub const BATTERY: u32 = 1;
+    pub const BUTTONS: u32 = 2;
+    pub const BUZZER: u32 = 4;
+    pub const LED: u32 = 8;
+    pub const PARTIAL_REFRESH: u32 = 16;
+
+    pub fn has(self, feature: u32) -> bool {
+        self.0 & feature != 0
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FrameState {
+    pub revision: u64,
+    pub fingerprint: [u8; 32],
+}
+
+/// Why the display is awake.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u8)]
+pub enum Start {
+    PowerUp = 0,
+    Reset = 1,
+    Abnormal = 2,
+    Timer = 3,
+    Button = 4,
+    /// Checking in from maintenance, by schedule or on request.
+    Maintenance = 5,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Response<'a> {
+    Welcome {
+        relay: DeviceId,
+        status: Status,
+        /// The relay's calendar time in milliseconds since the Unix epoch, when its clock is set. A display without
+        /// network time may adopt it from its bound relay.
+        utc_ms: Option<u64>,
+    },
+    Rejected(Reject),
+    /// Answer to `Sync`: hold this frame. Identical pixels need no transfer, only `Stored`.
+    Offer(FrameOffer),
+    /// Answer to `Sync`: keep the frame you have.
+    Current,
+    /// Answer to `Fetch`: up to [`MAX_CHUNK_BYTES`] of the stream, at least one byte.
+    Chunk {
+        offset: u32,
+        data: &'a [u8],
+    },
+    /// Answer to `Stored`.
+    Ack,
+    /// Answer to `Firmware`: a firmware package for this display's model. The display decides whether to take it.
+    Firmware(FirmwareOffer<'a>),
+}
+
+/// A display firmware package the relay holds: the version inside, the package length and its SHA-256. The package
+/// format is in [`crate::firmware`].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FirmwareOffer<'a> {
+    pub version: &'a str,
+    pub bytes: u32,
+    pub digest: [u8; 32],
+}
+
+/// A frame the relay wants the display to hold: the frame contract's parameters and its zlib stream length.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FrameOffer {
+    pub revision: u64,
+    pub fingerprint: [u8; 32],
+    pub format: u8,
+    pub width: u16,
+    pub height: u16,
+    pub bytes: u32,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u8)]
+pub enum Status {
+    /// The relay recorded this display during its enrollment window, just now.
+    Enrolled = 0,
+    /// An existing association.
+    Known = 1,
+    /// The operator removed this display. It forgets the relay and its bond.
+    Removed = 2,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u8)]
+pub enum Reject {
+    Malformed = 0,
+    Unsupported = 1,
+    /// Encrypted, but with no association: a display the relay no longer knows.
+    Unknown = 2,
+    Busy = 3,
+    /// The requested revision is no longer on offer. Sync again at the next check-in.
+    Stale = 4,
+}
+
+fn text(value: &str, limit: usize, emit: &mut impl FnMut(&[u8])) -> Result<(), Error> {
+    if value.len() > limit {
+        return Err(Error::TooLarge);
+    }
+    varint(value.len() as u64, emit);
+    emit(value.as_bytes());
+    Ok(())
+}
+
+fn frame(value: Option<FrameState>, emit: &mut impl FnMut(&[u8])) -> Result<(), Error> {
+    match value {
+        None => emit(&[0]),
+        Some(state) => {
+            if state.revision == 0 {
+                return Err(Error::ZeroRevision);
+            }
+            emit(&[1]);
+            varint(state.revision, emit);
+            emit(&state.fingerprint);
+        }
+    }
+    Ok(())
+}
+
+fn frame_state(state: FrameState, emit: &mut impl FnMut(&[u8])) -> Result<(), Error> {
+    if state.revision == 0 {
+        return Err(Error::ZeroRevision);
+    }
+    varint(state.revision, emit);
+    emit(&state.fingerprint);
+    Ok(())
+}
+
+fn finish(output: Vec<u8>) -> Result<Vec<u8>, Error> {
+    if output.len() > MAX_LINK_BYTES {
+        return Err(Error::TooLarge);
+    }
+    Ok(output)
+}
+
+pub fn encode_request(request: &Request<'_>) -> Result<Vec<u8>, Error> {
+    let mut output = Vec::new();
+    let emit = &mut |bytes: &[u8]| output.extend_from_slice(bytes);
+    emit(&[LINK_VERSION]);
+    match request {
+        Request::Hello(hello) => {
+            if !(1..=3).contains(&hello.format) || hello.width == 0 || hello.height == 0 {
+                return Err(Error::InvalidTag);
+            }
+            emit(&[HELLO]);
+            emit(&hello.display.0);
+            text(hello.model, MAX_MODEL_BYTES, emit)?;
+            text(hello.firmware, MAX_FIRMWARE_BYTES, emit)?;
+            varint(hello.width.into(), emit);
+            varint(hello.height.into(), emit);
+            emit(&[hello.format]);
+            varint(hello.features.0.into(), emit);
+            frame(hello.stored, emit)?;
+            frame(hello.applied, emit)?;
+            match hello.battery_mv {
+                None => emit(&[0]),
+                Some(mv) => {
+                    emit(&[1]);
+                    varint(mv.into(), emit);
+                }
+            }
+            emit(&[hello.start as u8]);
+            match hello.relay_rssi_dbm {
+                None => emit(&[0]),
+                Some(dbm) if RSSI_DBM.contains(&dbm) => emit(&[1, dbm as u8]),
+                Some(_) => return Err(Error::InvalidTag),
+            }
+        }
+        Request::Sync => emit(&[SYNC]),
+        Request::Fetch { revision, offset } => {
+            if *revision == 0 {
+                return Err(Error::ZeroRevision);
+            }
+            emit(&[FETCH]);
+            varint(*revision, emit);
+            varint((*offset).into(), emit);
+        }
+        Request::Stored(state) => {
+            emit(&[STORED]);
+            frame_state(*state, emit)?;
+        }
+        Request::Firmware => emit(&[FIRMWARE]),
+        Request::FirmwareFetch { digest, offset } => {
+            emit(&[FIRMWARE_FETCH]);
+            emit(digest);
+            varint((*offset).into(), emit);
+        }
+    }
+    finish(output)
+}
+
+pub fn encode_response(response: &Response<'_>) -> Result<Vec<u8>, Error> {
+    let mut output = Vec::with_capacity(16);
+    let emit = &mut |bytes: &[u8]| output.extend_from_slice(bytes);
+    emit(&[LINK_VERSION]);
+    match response {
+        Response::Welcome { relay, status, utc_ms } => {
+            emit(&[WELCOME]);
+            emit(&relay.0);
+            emit(&[*status as u8]);
+            match utc_ms {
+                None => emit(&[0]),
+                Some(ms) => {
+                    emit(&[1]);
+                    varint(*ms, emit);
+                }
+            }
+        }
+        Response::Rejected(reason) => emit(&[REJECTED, *reason as u8]),
+        Response::Offer(offer) => {
+            if !valid_offer(offer) {
+                return Err(Error::InvalidTag);
+            }
+            emit(&[OFFER]);
+            frame_state(
+                FrameState {
+                    revision: offer.revision,
+                    fingerprint: offer.fingerprint,
+                },
+                emit,
+            )?;
+            emit(&[offer.format]);
+            varint(offer.width.into(), emit);
+            varint(offer.height.into(), emit);
+            varint(offer.bytes.into(), emit);
+        }
+        Response::Current => emit(&[CURRENT]),
+        Response::Chunk { offset, data } => {
+            if data.is_empty() || data.len() > MAX_CHUNK_BYTES {
+                return Err(Error::TooLarge);
+            }
+            emit(&[CHUNK]);
+            varint((*offset).into(), emit);
+            varint(data.len() as u64, emit);
+            emit(data);
+        }
+        Response::Ack => emit(&[ACK]),
+        Response::Firmware(offer) => {
+            if !valid_firmware(offer) {
+                return Err(Error::InvalidTag);
+            }
+            emit(&[FIRMWARE_OFFER]);
+            text(offer.version, MAX_FIRMWARE_BYTES, emit)?;
+            varint(offer.bytes.into(), emit);
+            emit(&offer.digest);
+        }
+    }
+    finish(output)
+}
+
+fn valid_firmware(offer: &FirmwareOffer<'_>) -> bool {
+    !offer.version.is_empty()
+        && offer.version.len() <= MAX_FIRMWARE_BYTES
+        && offer.bytes != 0
+        && offer.bytes <= crate::firmware::MAX_PACKAGE_BYTES
+}
+
+fn valid_offer(offer: &FrameOffer) -> bool {
+    (1..=3).contains(&offer.format)
+        && offer.width != 0
+        && offer.height != 0
+        && offer.bytes != 0
+        && offer.bytes <= MAX_STREAM_BYTES
+}
+
+impl<'a> Reader<'a> {
+    fn version(&mut self, bytes: &[u8]) -> Result<(), Error> {
+        if bytes.len() > MAX_LINK_BYTES {
+            return Err(Error::TooLarge);
+        }
+        if self.byte()? != LINK_VERSION {
+            return Err(Error::UnsupportedVersion);
+        }
+        Ok(())
+    }
+
+    fn text(&mut self, limit: usize) -> Result<&'a str, Error> {
+        let length = self.varint()?;
+        if length > limit as u64 {
+            return Err(Error::TooLarge);
+        }
+        let (bytes, rest) = self.0.split_at_checked(length as usize).ok_or(Error::Truncated)?;
+        self.0 = rest;
+        str::from_utf8(bytes).map_err(|_| Error::InvalidUtf8)
+    }
+
+    fn frame(&mut self) -> Result<Option<FrameState>, Error> {
+        if !self.present()? {
+            return Ok(None);
+        }
+        self.frame_state().map(Some)
+    }
+
+    fn u32(&mut self) -> Result<u32, Error> {
+        self.varint()?.try_into().map_err(|_| Error::InvalidVarint)
+    }
+
+    fn frame_state(&mut self) -> Result<FrameState, Error> {
+        let revision = self.varint()?;
+        if revision == 0 {
+            return Err(Error::ZeroRevision);
+        }
+        let (fingerprint, rest) = self.0.split_first_chunk().ok_or(Error::Truncated)?;
+        self.0 = rest;
+        Ok(FrameState {
+            revision,
+            fingerprint: *fingerprint,
+        })
+    }
+
+    fn end(&self) -> Result<(), Error> {
+        if self.0.is_empty() {
+            Ok(())
+        } else {
+            Err(Error::TrailingBytes)
+        }
+    }
+}
+
+pub fn decode_request(bytes: &[u8]) -> Result<Request<'_>, Error> {
+    let mut r = Reader(bytes);
+    r.version(bytes)?;
+    let request = match r.byte()? {
+        HELLO => Request::Hello(r.hello()?),
+        SYNC => Request::Sync,
+        FETCH => {
+            let revision = r.varint()?;
+            if revision == 0 {
+                return Err(Error::ZeroRevision);
+            }
+            Request::Fetch {
+                revision,
+                offset: r.u32()?,
+            }
+        }
+        STORED => Request::Stored(r.frame_state()?),
+        FIRMWARE => Request::Firmware,
+        FIRMWARE_FETCH => {
+            let (digest, rest) = r.0.split_first_chunk().ok_or(Error::Truncated)?;
+            r.0 = rest;
+            Request::FirmwareFetch {
+                digest: *digest,
+                offset: r.u32()?,
+            }
+        }
+        _ => return Err(Error::InvalidTag),
+    };
+    r.end()?;
+    Ok(request)
+}
+
+impl<'a> Reader<'a> {
+    fn hello(&mut self) -> Result<Hello<'a>, Error> {
+        let r = self;
+        let display = r.id()?;
+        let model = r.text(MAX_MODEL_BYTES)?;
+        let firmware = r.text(MAX_FIRMWARE_BYTES)?;
+        let (width, height) = (r.u16()?, r.u16()?);
+        let format = r.byte()?;
+        if !(1..=3).contains(&format) || width == 0 || height == 0 {
+            return Err(Error::InvalidTag);
+        }
+        let features = Features(r.varint()?.try_into().map_err(|_| Error::InvalidVarint)?);
+        let stored = r.frame()?;
+        let applied = r.frame()?;
+        let battery_mv = if r.present()? { Some(r.u16()?) } else { None };
+        let start = match r.byte()? {
+            0 => Start::PowerUp,
+            1 => Start::Reset,
+            2 => Start::Abnormal,
+            3 => Start::Timer,
+            4 => Start::Button,
+            5 => Start::Maintenance,
+            _ => return Err(Error::InvalidTag),
+        };
+        let relay_rssi_dbm = if r.present()? {
+            let dbm = r.byte()? as i8;
+            if !RSSI_DBM.contains(&dbm) {
+                return Err(Error::InvalidTag);
+            }
+            Some(dbm)
+        } else {
+            None
+        };
+        Ok(Hello {
+            display,
+            model,
+            firmware,
+            width,
+            height,
+            format,
+            features,
+            stored,
+            applied,
+            battery_mv,
+            start,
+            relay_rssi_dbm,
+        })
+    }
+}
+
+pub fn decode_response(bytes: &[u8]) -> Result<Response<'_>, Error> {
+    let mut r = Reader(bytes);
+    r.version(bytes)?;
+    let response = match r.byte()? {
+        WELCOME => {
+            let relay = r.id()?;
+            let status = match r.byte()? {
+                0 => Status::Enrolled,
+                1 => Status::Known,
+                2 => Status::Removed,
+                _ => return Err(Error::InvalidTag),
+            };
+            let utc_ms = if r.present()? { Some(r.varint()?) } else { None };
+            Response::Welcome { relay, status, utc_ms }
+        }
+        REJECTED => Response::Rejected(match r.byte()? {
+            0 => Reject::Malformed,
+            1 => Reject::Unsupported,
+            2 => Reject::Unknown,
+            3 => Reject::Busy,
+            4 => Reject::Stale,
+            _ => return Err(Error::InvalidTag),
+        }),
+        OFFER => {
+            let state = r.frame_state()?;
+            let offer = FrameOffer {
+                revision: state.revision,
+                fingerprint: state.fingerprint,
+                format: r.byte()?,
+                width: r.u16()?,
+                height: r.u16()?,
+                bytes: r.u32()?,
+            };
+            if !valid_offer(&offer) {
+                return Err(Error::InvalidTag);
+            }
+            Response::Offer(offer)
+        }
+        CURRENT => Response::Current,
+        CHUNK => {
+            let offset = r.u32()?;
+            let length = r.varint()?;
+            if length == 0 || length > MAX_CHUNK_BYTES as u64 {
+                return Err(Error::TooLarge);
+            }
+            let (data, rest) = r.0.split_at_checked(length as usize).ok_or(Error::Truncated)?;
+            r.0 = rest;
+            Response::Chunk { offset, data }
+        }
+        ACK => Response::Ack,
+        FIRMWARE_OFFER => {
+            let version = r.text(MAX_FIRMWARE_BYTES)?;
+            let bytes = r.u32()?;
+            let (digest, rest) = r.0.split_first_chunk().ok_or(Error::Truncated)?;
+            r.0 = rest;
+            let offer = FirmwareOffer {
+                version,
+                bytes,
+                digest: *digest,
+            };
+            if !valid_firmware(&offer) {
+                return Err(Error::InvalidTag);
+            }
+            Response::Firmware(offer)
+        }
+        _ => return Err(Error::InvalidTag),
+    };
+    r.end()?;
+    Ok(response)
+}

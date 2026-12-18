@@ -64,4 +64,4 @@ Resolve individual override → relay-wide default → configured welcome → bu
 
 ## Out of scope
 
-No cloud requirement, mDNS, Docker, CI setup, network-controller integration, uploaded graphics or fonts, general scripting, general mesh routing, OpenDisplay compatibility, meter software or Media HAT. No dependence on secure boot or flash encryption initially. BLE firmware transfer, runtime templates and browser framebuffer previews have no release commitment. Keep future interfaces small until there is hardware evidence for more.
+No cloud requirement, mDNS, Docker, CI setup, network-controller integration, uploaded graphics or fonts, general scripting, general mesh routing, OpenDisplay compatibility, meter software or Media HAT. No dependence on secure boot or flash encryption initially. BLE firmware transfer ([analysis](../development/display-ota.md)) and runtime templates have no release commitment. Keep future interfaces small until there is hardware evidence for more.
