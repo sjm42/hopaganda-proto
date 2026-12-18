@@ -1,8 +1,10 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## 1.0.0 (2026-12-19)
 
-- Milestones record the 0.2.0 hardware status. `development/display-ota.md` describes display firmware updates
+The first release of the standalone system: relay, displays and no central service. Developed as 0.2.0.
+
+- Milestones record the 1.0.0 hardware status. `development/display-ota.md` describes display firmware updates
   through the relay over BLE.
 - Link display firmware: requests `Firmware` (4) and `FirmwareFetch` (5), response `Firmware` (6) with version,
   package length and digest; start reason 5, maintenance. Hand-derived vectors.

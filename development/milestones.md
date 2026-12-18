@@ -1,6 +1,8 @@
 # Development plan and acceptance
 
-Release numbers below describe a proposed **relay** sequence. Repositories release independently. Hardware observations made with vendor firmware are not Hopaganda test results.
+Release numbers below describe the **relay** sequence. 1.0.0, developed as 0.2.0, is the first release of the standalone
+system; Politburo arrives in 1.2 or 2.0, not decided yet. Repositories release independently. Hardware observations made
+with vendor firmware are not Hopaganda test results.
 
 The [firmware requirements](collaboration.md#firmware-requirements) apply to every firmware milestone.
 
@@ -38,10 +40,16 @@ Status 2026-12-18: the relay runs daily on one board with station Wi-Fi, manual 
 over HTTP between two builds works. The remaining boxes need their listed checks; see the relay's
 [hardware evidence](https://github.com/sjm42/hopaganda-relay/blob/master/docs/bring-up.md#hardware-evidence).
 
-## Relay 0.2.0 · standalone external signs
+## Relay 1.0.0 · standalone external signs
+
+Released 2026-12-19, with display, renderer and protocol 1.0.0. Developed as 0.2.0.
 
 - [x] Linux previews and deterministic E1002 pixels, JetBrains Mono, markup, optional logo and QR codes. Decode fixtures independently, then scan real panels.
 - [x] Display wake/sleep experiment, BLE discovery and pairing, persistent association and full frame exchange. Verify offline recovery, deduplication, delayed reports and manual maintenance.
+- [x] Display firmware through the relay over BLE: `HGFW` packages, build identities and a development force. See
+  the [analysis](display-ota.md).
+- [ ] Measure the BLE firmware transfer rate and reliability at a sign's distance, and confirm trial and rollback on
+  hardware.
 - [ ] Measure active time, sleep current when feasible, transfer time, refresh time, Wi-Fi coexistence and resource costs before claiming capacity. Test multiple signs. E1001 remains deferred.
 
 Status 2026-12-18, one relay and one E1002: all five templates, `[center]` and the relay's Preview drew as
@@ -52,18 +60,13 @@ works. Measured so far: a full refresh takes 33 s, a check-in visit 0.8 s, rende
 about 80 KiB of its 192 KiB stack. A 5,210-byte frame took 2.8 s over BLE. Open: sleep current, Wi-Fi coexistence
 under load, a second display, and a longer range test.
 
-## Relay 0.3.0 · managed installation
+## Relay 1.2 or 2.0 · managed installation
 
 - [ ] Debian service, dedicated broker, authorization integration, scoped password updates, content sharing, preview, approval, status history and outage recovery.
 - [ ] Evaluate pure Rust hybrid protection independently. Verify identity confirmation, rekey, counter persistence, revocation and database recovery before enabling any experimental security profile.
 
-## Relay 0.4.0 · private radio extension
+## Later · private radio extension
 
 - [ ] Provision over Wi-Fi. Test one bridge and one remote relay. Measure payload and delivery constraints before choosing framing, retry and rekey policies.
-
-## Unscheduled
-
-- [ ] Display firmware through the relay over BLE. See the [analysis](display-ota.md); start with the throughput
-  measurement it proposes.
 
 No CI, Docker workflow or per-task paperwork required. Use [handover guidance](collaboration.md) and keep phase-specific measurements near the relevant component.

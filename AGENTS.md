@@ -1,6 +1,6 @@
 # Contributor instructions for the portable protocol and CLI
 
-This repository is at the documentation stage. Build commands below are future checks. Read the current [milestone](development/milestones.md) before implementation. Follow the [shared workflow](development/collaboration.md) and [review checklist](development/review.md). Offline, find the shared guides under the sibling `hopaganda-proto/development/` directory.
+This repository holds the protocol library and `hopg-cli`, released as 1.0.0, and the shared design documents. Read the current [milestone](development/milestones.md) before implementation. Follow the [shared workflow](development/collaboration.md) and [review checklist](development/review.md). Offline, find the shared guides under the sibling `hopaganda-proto/development/` directory.
 
 ## Firmware requirements
 
