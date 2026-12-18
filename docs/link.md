@@ -179,8 +179,8 @@ Reject unknown versions, tags and enum values, overlong strings, zero revisions 
   relay lose that display's bond. The display keeps its pixels and binding and reports failed encryption; the operator
   forgets and re-enrolls it. Resolvable private addresses on the display would close this, at the cost of IRK handling.
 - One write and one read per chunk is simple but slow: about 2 kB/s measured for frames at the default connection
-  interval. Before a firmware transfer the display asks for a 7.5–15 ms interval, the 2M PHY and long data packets.
-  Measure that before adding notifications or larger writes.
+  interval. Before a firmware transfer the display asks for a 7.5–15 ms interval, the 2M PHY and long data packets:
+  6.3 kB/s measured at close range. Measure at a sign's distance before adding notifications or larger writes.
 - Check-in time, coexistence with relay Wi-Fi and the reach of 1M PHY are not measured yet.
 
 ## Vectors

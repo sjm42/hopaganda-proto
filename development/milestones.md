@@ -48,8 +48,9 @@ Released 2026-12-19, with display, renderer and protocol 1.0.0. Developed as 0.2
 - [x] Display wake/sleep experiment, BLE discovery and pairing, persistent association and full frame exchange. Verify offline recovery, deduplication, delayed reports and manual maintenance.
 - [x] Display firmware through the relay over BLE: `HGFW` packages, build identities and a development force. See
   the [analysis](display-ota.md).
-- [ ] Measure the BLE firmware transfer rate and reliability at a sign's distance, and confirm trial and rollback on
-  hardware.
+- [x] Update a display over BLE on hardware: 1.33 MB in 213 s at close range, the new image confirmed at its first
+  check-in.
+- [ ] Measure the BLE firmware transfer rate at a sign's distance, and test rollback of a broken image on hardware.
 - [ ] Measure active time, sleep current when feasible, transfer time, refresh time, Wi-Fi coexistence and resource costs before claiming capacity. Test multiple signs. E1001 remains deferred.
 
 Status 2026-12-18, one relay and one E1002: all five templates, `[center]` and the relay's Preview drew as

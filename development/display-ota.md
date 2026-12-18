@@ -70,18 +70,27 @@ on, a display that rolled back to an older build gets offered the package again 
   checks project, version and digests. A relay administrator can therefore update every display. Signed packages,
   with an offline key and the public key in the display, would close that; the package format has a version byte for
   it.
-- **Speed.** Unmeasured. If the fast link parameters hold, chunks should move at several times the 2 kB/s measured
-  for frames. If not, a bulk mode (notifications on a second characteristic, acknowledgements per block) is the next
-  step, and resume across visits after that.
+- **Speed.** Measured once at close range (2026-12-18, relay at −29 dBm): a 1.33 MB package in 213 s, 6.3 kB/s
+  steady from the first 10 %, about three times the 2 kB/s of frames. A bulk mode (notifications on a second
+  characteristic, acknowledgements per block) is still the next step if signs at a distance need it, and resume across
+  visits after that.
 - **Power.** Battery displays update like USB displays for now; a battery threshold waits for battery measurement.
 - **Settings rollback.** A rollback after an update returns to older firmware that reads the same settings. Fields
   added by the new version are refused by older firmware, so a release that adds settings fields needs care.
 - **One at a time.** The relay serves one BLE link at a time, so a rollout spreads across the displays' check-in
   schedules.
 
+## Hardware results
+
+2026-12-18, one relay and one E1002 on a bench, display in maintenance with its Wi-Fi on: a forced update from a 0.2.2
+build to 1.0.0 moved 1,329,535 bytes in 2,770 chunks in 212.5 s (6.3 kB/s). Four seconds after the transfer the
+display checked in running the new build (start `reset`), confirmed the image and fetched the current frame. Later
+check-ins showed the new build, and the relay offered nothing more.
+
 ## Hardware checks still open
 
-- Transfer rate and reliability at the sign's distance, with relay Wi-Fi idle and busy.
+- Transfer rate and reliability at the sign's distance, with relay Wi-Fi idle and busy, and from a display out of
+  maintenance.
 - Trial confirmation and refusal: a deliberately broken image (the display's `rollback` profile), and power loss
   during the transfer and during the trial.
 - Two displays updating from the same relay.
