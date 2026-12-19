@@ -1,6 +1,19 @@
 # Changelog
 
-## Unreleased
+## 1.2.0 (2026-12-19)
+
+- Display settings from the relay: `hopaganda_proto::settings` with the settings record (tag, length, value; unknown
+  tags skipped), limits, firmware defaults and, with the new `hash` feature, the record fingerprint and PBKDF2-HMAC-SHA256
+  token hashes. Link feature 64, request `Settings` (6) and response `Settings` (8); `Hello` and `Welcome` can end with
+  the settings state and offer. Without them every message is byte for byte as before. New `Error::InvalidSetting`.
+- `FIRMWARE_RESUME_S` (60) and `FIRMWARE_TURN_S` (90): how long a display keeps resuming a firmware transfer without
+  a new chunk, and how long a relay holds its turn after the last one. The link guide describes the turn and resume.
+- The byte after the settings fingerprint in `Welcome` is a set of one-time requests: 1 drop local values, 2 enter
+  maintenance. Other bits are refused.
+- `Hello` can end with the display's IPv4 address while it serves its maintenance page on station Wi-Fi; `settings`
+  is then written even when absent.
+- Full backups and replacement: a replacement relay takes over the backed-up identity, associations and bonds
+  (`docs/security.md`).
 
 - `Hello` is reordered into identity (ID, model, firmware, build), panel, features, start reason, power (battery
   millivolts and a new power state: on battery, charging, charged, external without charging), relay signal and

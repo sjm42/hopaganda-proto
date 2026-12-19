@@ -14,6 +14,7 @@ pub mod firmware;
 #[cfg(feature = "json")]
 pub mod json;
 pub mod link;
+pub mod settings;
 pub mod state;
 mod wire;
 
@@ -41,6 +42,8 @@ pub enum Error {
     TargetMismatch,
     InvalidReport,
     RevisionConflict,
+    /// A display setting outside its limits.
+    InvalidSetting,
     #[cfg(feature = "json")]
     InvalidJson,
 }

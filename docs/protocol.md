@@ -1,7 +1,7 @@
 # Application protocol
 
-**Unreleased v1.** The portable implementation covers the subset below. The six reference vectors
-match the Linux tests. Rich layouts and later categories remain proposals. No release has established a wire ABI.
+**Application wire version 1.** The portable implementation covers the released Content, Report and Heartbeat
+records below. Published record vectors are covered by the Linux tests. Other categories are reserved.
 
 ## First portable implementation
 
@@ -67,7 +67,10 @@ default. SSIDs, passwords and QR text are literal. Use booleans encoded as 0 or 
 
 `RemoveOverride` has no further fields. For a display, resume inheritance. For a relay, remove its default and resolve the configured welcome or identification screen. `Blank` is a persistent explicit empty screen. Neither removes enrollment. A zero-byte MQTT publication is never a clear directive.
 
-For standalone inputs, topic and target must agree. An upstream publisher's revision belongs to its input stream. Normalize to the local authority's revision before persistence. In managed mode Politburo supplies the authoritative per-display revision. See [MQTT](mqtt.md).
+For standalone inputs, topic and target must agree. An upstream publisher's revision belongs to its input stream.
+Normalize to the local authority's revision before persistence. In managed mode Politburo supplies the central
+revision for the relay default. BLE uses relay-local frame revisions so a temporary local fallback does not advance
+the central sequence. [Managed MQTT mapping](mqtt.md#managed-pilot)
 
 ## Reports and heartbeats
 
@@ -80,7 +83,8 @@ Initial wire bodies for reports and telemetry. Version any incompatible extensio
 
 Report result indices are 0 accepted, 1 transferred, 2 applied, 3 rejected, 4 pending template, 5 render failed. A rejection with no trustworthy target or revision is a local diagnostic. Never acknowledge unauthenticated data. A relay-default report acknowledges durable acceptance only (result 0, reporting ID equal to the target ID). Report revisions must be positive. Separate report topics or a complete status snapshot must preserve the last applied revision across later acceptances.
 
-Extend with capabilities, refresh reason and telemetry before enabling external displays. Use integer seconds, millivolts, signed dBm, percent and explicitly scaled integer quantities. Configuration has its own persistent revision. Device identity is six raw bytes, API/topic spelling is twelve lowercase hexadecimal digits, with leading zeros preserved.
+The standalone relay already observes BLE display capabilities and frame state. A managed MQTT status and
+telemetry schema can carry additional capability and refresh fields when defined. Use integer seconds, millivolts, signed dBm, percent and explicitly scaled integer quantities. Configuration has its own persistent revision. Device identity is six raw bytes, API/topic spelling is twelve lowercase hexadecimal digits, with leading zeros preserved.
 
 ## Reference vectors
 
@@ -141,6 +145,6 @@ Decode every vector and compare re-encoded bytes. Test truncated tails, a traili
 - Aim for **128 bytes including the application header**, before protection and framing. Report encoded size to authors. There is no 128-byte Wi-Fi rejection rule. See [radio limits](lora.md).
 - The initial Wi-Fi hard cap is 4,096 encoded application bytes. Advertise the actual limit. Bound outer transport and protected lengths separately. Initial editor defaults are 16 KiB HTTP JSON, 4,096 bytes per decoded string and 64 pairs per list, still subject to the total encoded limit. Check lengths before allocation, including after unescaping. Reject nested or oversized collections. Backup, OTA and BLE frame limits are separate.
 - Validate sender privileges, version, target, limits and structure before replacing durable content. Ignore lower managed revisions. A repeat with identical bytes is idempotent. Equal revision with conflicting content is an error. Re-report current state when useful.
-- New valid desired content may be pending while the previous successful state remains visible. Report why. Keep the last usable directive where necessary, never a rendered frame cache. On rendering failure do not advertise the failed revision as applied.
+- New valid desired content may be pending while the previous successful state remains visible. Report why. Keep the last usable directive where necessary and bound transient frame memory. On rendering failure do not advertise the failed revision as applied.
 - For logical equality exclude delivery metadata. Include all visible values. A changed template, asset set, orientation, configuration or renderer can invalidate output without a content change. Pixel equality is defined in [rendering](rendering.md).
 - A flash write failure is an error. Reconnects, retries and resets must not revert a successful durable submission. Use independently versioned persistent records. Never use a content revision as an encryption nonce.

@@ -62,6 +62,12 @@ for that address, so one bonded display cannot speak for another. Removal marks 
 `Removed` at the next check-in, then deletes the bond and record. An operator can also force deletion of a display that
 never returns.
 
+A display reports back at once when something the relay should know changed: it greets again on the same link after
+taking new settings, and checks in again right after a refresh that put a delivered frame on the panel, so `applied`
+reaches the relay within seconds rather than at the next check-in. The link is closed during the refresh. In
+maintenance it also checks in when its page gets or loses an address, after a settings change on its page, and when it
+leaves maintenance. Any message may be repeated on a link; the relay answers every `Hello`.
+
 `Welcome` carries the relay's calendar time when its clock is set, from NTP in standalone mode. A display without its
 own network time adopts it from its bound relay only, after `Known` or `Enrolled`, when it has no calendar time or is
 off by two seconds or more. The value is taken as the relay answers, so it runs behind by the read latency, typically
@@ -75,12 +81,12 @@ time zone.
 ## Frame transfer
 
 After `Welcome { Known }` the display sends `Sync`. The relay compares the frame it wants this display to hold with the
-`stored` state from `Hello`, by fingerprint:
+`stored` state from `Hello`, by revision and fingerprint.
 
 | Answer | Display action |
 |---|---|
 | `Current` | Nothing to fetch. Disconnect. |
-| `Offer` with the stored fingerprint | Identical pixels at a new revision: adopt the revision, send `Stored`, no transfer and no refresh. |
+| `Offer` with the stored fingerprint | Adopt the new stored revision and send `Stored`, with no frame transfer or panel refresh. The last applied revision stays unchanged. |
 | `Offer` with another fingerprint | Check format and size against the panel, then `Fetch` from offset 0, appending each `Chunk` until the offered byte count. |
 
 Each `Fetch` names the offered revision and the next offset; each `Chunk` echoes the offset with at most 480 bytes. The
@@ -93,6 +99,57 @@ partial stream: the stored frame stays valid.
 In standalone mode every display inherits the relay's default content. The relay renders it for the display's profile
 and offers the relay content revision, at least 1. Revisions are reported, never compared: the relay decides by
 fingerprint, so a changed welcome text at the same revision still reaches the display.
+
+## Display settings
+
+A display that announces feature 64, settings, takes its settings from its relay. Each field is either **local**,
+set on the display's own page, or **inherited**: from the relay's record when the display holds one, else the
+firmware default in `hopaganda_proto::settings::DisplaySettings::defaults`. A local value always wins. A local value
+equal to the one it would inherit is not kept: the display stores it as inherited, both when it saves and when a new
+relay record arrives, so a value typed during deployment still follows the relay later. The Wi-Fi list is one field.
+
+`Hello` ends with the SHA-256 of the relay record the display holds, if any, and a bit set of its local fields, bit
+*n* for record tag *n*. The relay answers with the fingerprint of the record it wants the display to hold, and
+whether the display should drop every local value. A display that holds another record asks `Settings` right after
+`Welcome`, before `Sync` and `Firmware`, and the relay answers with the record. The display checks every value
+against the limits and refuses a record with any value out of them as a whole, keeping the one it holds; it asks again
+at the next check-in. A display the relay removes keeps the relay record, so it stays reachable on the same Wi-Fi
+behind the same admin token; it is never reset to factory defaults by the relay. Another relay's record replaces it.
+
+With the fingerprint `Welcome` carries the operator's one-time requests: drop every local value, or enter
+maintenance after this check-in instead of sleeping. The relay sends each once and then clears it; a display that
+misses the answer does not get it again. The display takes the settings and content of the visit first. Woken by its
+check-in button it shows its maintenance access screen; on a timer it keeps its content on the panel.
+
+The relay sends the admin token only as a salted PBKDF2-HMAC-SHA256 hash, and no token when it has none: the display
+then keeps its own. A display stores its own token as such a hash too.
+
+### Settings record
+
+Fields as a tag byte, a varint length and the value, in ascending tag order. A field left out is not given. A
+decoder skips tags it does not know, so a newer relay's record still reads; it rejects a repeated or out-of-order tag,
+a value that does not fill its length exactly and any value out of limits. At most 507 bytes, so a `Settings`
+response fits one link message.
+
+| Tag | Field | Value |
+|---|---|---|
+| 0 | Wi-Fi networks | count (0–3), then per network SSID (string 1–32) and password (string 8–63) |
+| 1 | hostname | the bytes of a hostname: 1–31 letters, digits and inner hyphens |
+| 2 | admin token | salt (16 bytes), iterations (varint 1000–100000), PBKDF2-HMAC-SHA256 (32 bytes) |
+| 3 | power mode | byte: 0 auto, 1 battery, 2 USB |
+| 4, 5 | battery, USB check-in | varint seconds, 10–86400 |
+| 6 | check-in jitter | varint seconds, 0–3600 |
+| 7 | minimum redraw | varint seconds, 0–604800 |
+| 8 | daily refresh hour | byte 0–23, local time |
+| 9 | status line | byte 0 or 1 |
+| 10 | maintenance idle timeout | varint seconds, 60–86400 |
+| 11 | stay awake | byte 0 or 1 |
+| 12 | sounds | byte 0 or 1 |
+
+Defaults: no networks, battery 1800 s, USB 60 s, jitter 120 s, minimum redraw 1800 s, hour 3, status line on, idle
+900 s, stay awake off, sounds on, power mode auto. A relay sends every field but the hostname, which comes from the
+display's name there, and the admin token, which it sends only when set. The fingerprint is the SHA-256 of the record
+bytes as sent.
 
 ## Display firmware
 
@@ -111,7 +168,13 @@ do not report one; they ignore force.
 
 The display then asks `FirmwareFetch` with the package
 digest from offset 0, appending each `Chunk`. A relay that no longer holds that package answers `Rejected(Stale)`; the
-display abandons the update and asks again at a later check-in. A cut transfer starts over.
+display abandons the update and asks again at a later check-in.
+
+A relay sends firmware to one display at a time. The display whose offer or chunk came last holds the turn for
+`FIRMWARE_TURN_S` (90 s) after it; another display asking `Firmware` meanwhile is answered `Current` and asks again at
+its next check-in, and one asking `FirmwareFetch` is answered `Rejected(Busy)`. A display whose link drops reconnects,
+greets the relay and resumes at the next missing chunk; on `Rejected(Busy)` it waits a few seconds and asks again. It
+gives up after `FIRMWARE_RESUME_S` (60 s) without a new chunk, shorter than the turn, and a later check-in starts over.
 
 The package is the [firmware package](#firmware-package), unpacked a block at a time into the update slot. The display
 activates the image only when the package and image digests match and the image's application descriptor names the
@@ -155,20 +218,25 @@ the value, strings as a byte count then UTF-8. Every message starts with the lin
 | 3 | Stored | frame state |
 | 4 | Firmware | none |
 | 5 | FirmwareFetch | package digest (32 bytes), offset (u32) |
+| 6 | Settings | none |
 
 A frame state is a revision (positive u64) followed by the 32-byte SHA-256 fingerprint from the
 [frame contract](rendering.md). Features: 1 battery, 2 buttons, 4 buzzer, 8 LED, 16 partial refresh, 32 local time
-(accepts the UTC offset in `Welcome`). Start reasons:
+(accepts the UTC offset in `Welcome`), 64 settings (takes the relay's settings record). Start reasons:
 0 power-up, 1 reset, 2 abnormal reset, 3 timer, 4 button, 5 maintenance (a check-in while the display's maintenance
 mode runs). The relay signal is the RSSI the display measured on this
 connection before sending `Hello`, a single two's-complement byte; the relay adds its own reading of the display, so
 both directions of the link are known. The build is the running image's ELF SHA-256. Power states, from the display's
 charger: 0 on battery, 1 charging, 2 charged (external power, battery full), 3 external power without charging (no
 battery, a fault or a temperature limit). Every field is required; options are written as absent, never left out.
+A display with feature 64 adds one more: settings (option), a held record fingerprint (option, 32 bytes) followed by
+its local fields (u32 bit set). Last comes the maintenance address (option, 4 bytes, IPv4): a display serving its
+maintenance page on station Wi-Fi gives the address, never the setup network's, so the relay can link to the page.
+When it is present, settings is written even when absent. A `Hello` without either still decodes.
 
 | Response tag | Name | Fields in order |
 |---|---|---|
-| 0 | Welcome | relay ID (6 bytes), status (0 enrolled, 1 known, 2 removed), relay time (option u64 ms since the Unix epoch), UTC offset (option i16 little-endian minutes, −1440 to 1440; only when set, and only to displays with feature 32) |
+| 0 | Welcome | relay ID (6 bytes), status (0 enrolled, 1 known, 2 removed), relay time (option u64 ms since the Unix epoch), UTC offset (option i16 little-endian minutes, −1440 to 1440; only when set, and only to displays with feature 32), settings (option: record fingerprint, 32 bytes, then requests, a byte of flags: 1 drop local values, 2 enter maintenance; only to displays with feature 64, and then the UTC offset is written even when absent) |
 | 1 | Rejected | reason (0 malformed, 1 unsupported, 2 unknown display, 3 busy, 4 stale offer) |
 | 2 | Offer | frame state, format (byte, 1–3), width (u16), height (u16), stream bytes (u32, 1–262144) |
 | 3 | Current | none |
@@ -176,6 +244,7 @@ battery, a fault or a temperature limit). Every field is required; options are w
 | 5 | Ack | none |
 | 6 | Firmware | version (string 1–32), package bytes (u32, 1–8388608), package digest (32 bytes) |
 | 7 | Firmware with build | the tag 6 fields, then the image build (32 bytes) and force (byte, 0 or 1) |
+| 8 | Settings | the [settings record](#settings-record): byte count 0–507, then the bytes |
 
 Reject unknown versions, tags and enum values, overlong strings, zero revisions and trailing bytes.
 
@@ -203,6 +272,16 @@ Display `aabbccddeeff`, relay `001122334455`.
 | Welcome, removed, relay clock unset | `01 00 00 11 22 33 44 55 02 00` |
 | Welcome, known, relay time 1765000000123 ms, UTC+2 h (120 minutes) | `01 00 00 11 22 33 44 55 01 01 fb e4 ca 91 af 33 01 78 00` |
 | Welcome, known, relay clock unset, UTC−5 h (−300 minutes) | `01 00 00 11 22 33 44 55 01 00 01 d4 fe` |
+| The first Hello, then settings: no record held, local Wi-Fi (bit 0) and stay awake (bit 11) | first Hello, then `01 00 81 10` |
+| The first Hello, then settings: record fingerprint 32 × `22`, nothing local | first Hello, then `01 01 22…22 00` |
+| The first Hello in maintenance (start 5), no settings, page at 192.0.2.17 | first Hello with start `05`, then `00 01 c0 00 02 11` |
+| Welcome, known, relay clock unset, no offset, settings 32 × `33`, drop local values | `01 00 00 11 22 33 44 55 01 00 00 01 33…33 01` |
+| The same, asking the display to enter maintenance as well | `01 00 00 11 22 33 44 55 01 00 00 01 33…33 03` |
+| Settings request | `01 06` |
+| Settings response: status line (tag 9) off | `01 08 03 09 01 00` |
+| Settings record: hostname `lobby`, USB check-in 300 s, status line off | `01 05 6c 6f 62 62 79 05 02 ac 02 09 01 00` |
+| Settings record: one network `Guest`, password `password1` | `00 11 01 05 47 75 65 73 74 09 70 61 73 73 77 6f 72 64 31` |
+| Settings record: battery mode, hour 4, idle 600 s, stay awake, sounds off | `03 01 01 08 01 04 0a 02 d8 04 0b 01 01 0c 01 00` |
 | Rejected, unknown display | `01 01 02` |
 | Sync | `01 01` |
 | Fetch revision 4 from offset 480 | `01 02 04 e0 03` |

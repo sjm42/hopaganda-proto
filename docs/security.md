@@ -4,6 +4,9 @@
 
 ## Connections and authority
 
+- Treat content intended for signs, including guest Wi-Fi values and QR contents, as visible to people on site.
+  Keep that data separate from credentials that grant administrative, broker or infrastructure access. Managed
+  transport still authenticates the publisher and protects the authority to change what signs show.
 - Keep administration on the infrastructure network. A standalone administrator may enable browser login and token authentication. Public status omits credentials, keys and content. Restrict changes, hardware diagnostics, OTA and any secret-bearing export independently of public status.
 - Use HTTPS for [enrollment](enrollment.md), then MQTT over TLS with separate relay credentials. Disable anonymous access and deny unauthorized topics. Enforce role and target checks even on a trusted network. Only explicit standalone development permits plaintext MQTT.
 - Trust on first use (TOFU) accepts a self-signed authority during deliberate first enrollment. Show its fingerprint for optional comparison with an independent source. Pin the verified public key where practical, scoped to the endpoint, then verify every reconnect. Provision broker trust separately through enrollment. A changed pin is an error requiring authorized rotation or re-enrollment. Never silently learn a new identity on failure. TOFU cannot rule out active impersonation on first contact. See [RFC 7435](https://www.rfc-editor.org/rfc/rfc7435.html).
@@ -18,14 +21,14 @@
 |---|---|
 | Status, ordinary settings reads, support report | Versions, network state, counters, sanitized settings, caller-visible errors |
 | Display and ordinary event logging | Displayable text, guest SSID/password and QR data may appear. Prefer concise events. Treat logs containing visitor data accordingly. |
-| Full configuration backup | All configured profiles, Wi-Fi secrets, local authentication data, broker credentials, pins, private identity and application keys, current and transitional key metadata, counters, bindings, settings, welcome/default content, assignments and durable input state |
+| Full configuration backup | All configured profiles, Wi-Fi secrets (the relay's own and those it gives displays), local authentication data (token hashes), broker credentials, pins, private identity and application keys, current and transitional key metadata, counters, bindings, display associations and BLE bonds with their keys, settings, welcome/default content, assignments and durable input state |
 
 Never log infrastructure secrets, dump a complete configuration in a debug formatter or attach a backup to diagnostics. Keep ordinary settings reads write-only for secret fields. If an event contains visitor data, omit or sanitize it in a public or sanitized report. Exclude real records and exports from Git.
 
 Proposed administrator operations are `POST /api/v1/backup` and `POST /api/v1/restore`. Development must support an intentional full round trip even for private keys. Require explicit administrative access over a protected connection or controlled local maintenance path. If production export is enabled, require separate backup/restore authorization and fresh authentication. No access through public status, a content token or network-only recovery. Do not cache responses or place credentials in URLs. Use protected storage for the exported artifact. A backup can impersonate the device.
 
 1. Export a consistent, versioned snapshot with device ID, model, schema, firmware version and integrity information. Include all application-owned configuration and private key material, with a manifest of any unavailable hardware-bound values. Firmware binaries, transient logs and inherent eFuses are outside a configuration backup.
-2. Validate authorization, size, integrity, identity, version and cross-record consistency before changing anything. Use a staged write and recoverable commit. Default to same-device restore. Replacement hardware gets its own identity and re-enrolls. Do not clone live identities.
+2. Validate authorization, size, integrity, identity, version and cross-record consistency before changing anything. Use a staged write and recoverable commit. Default to same-device restore. A replacement restore is the deliberate exception: the replacement takes over the backed-up identity, device ID and MAC addresses included, with its associations and bonds, so displays and the broker carry on without enrolling again. It is meant for hardware that replaces a relay taken out of service. Never run two relays with one identity; a factory reset of the replacement returns it to its own identity.
 3. Restore settings and associations, then reconcile desired revisions and broker access. A backup may contain outdated sequence counters. Never resume encryption with a key and counter range that might already have been used. Require fresh keys or a proven non-rollback counter before transmitting. Keep safe local operation available meanwhile.
 4. Exercise export → reset → restore with dummy credentials. Verify the private fields really round-trip before rekey, invalid imports leave the old state intact, interrupted imports recover, and ordinary diagnostics contain no infrastructure secrets. This management operation is separate from uploading arbitrary files, images or fonts.
 

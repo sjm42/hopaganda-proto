@@ -1,6 +1,9 @@
 # Enrollment and ownership
 
-**Design.** Initial Wi-Fi provisioning is local. Central enrollment comes after the standalone relay and external display milestones. Credentials for joining infrastructure Wi-Fi are separate from visitor content.
+**Design.** Initial Wi-Fi provisioning is local. The first managed pilot uses manual relay commissioning with
+preconfigured broker trust, per-relay credentials and local BLE pairing. The lifecycle below describes the planned
+HTTPS enrollment workflow. Infrastructure Wi-Fi credentials are separate from visitor content.
+[Pilot plan](https://github.com/sjm42/hopaganda-politburo/blob/master/docs/implementation-plan.md)
 
 ## Relay lifecycle
 
@@ -10,7 +13,7 @@
 | Standalone | Working local configuration | Local editor, REST, optional broker input, local display approval |
 | Pending | Operator supplies a permanent HTTPS enrollment URL | Introduce device, verify server and wait for approval |
 | Managed | Approval and complete validated configuration committed | Central content and settings, outward MQTT, local diagnostics and network recovery |
-| Managed offline | Loss of services | Serve cached content and existing associations, retry, defer new approvals |
+| Managed offline | Loss of Politburo reachability | Serve cached content or an admin's temporary local fallback. Retry central reconciliation. |
 | Revoked | Authority disables device | Deny broker access and new managed traffic, mark dependants disconnected |
 
 A loss of Wi-Fi, NTP, broker or Politburo never returns a managed device to standalone authority. Revocation does not guarantee erasure of anything already on a disconnected device. There is no remote wipe requirement.
@@ -21,7 +24,7 @@ A loss of Wi-Fi, NTP, broker or Politburo never returns a managed device to stan
 2. Enter the permanent Politburo URL. No one-time enrollment URLs. Establish first trust as described in [security](security.md). Generate local device credentials and send factory ID, public identity, model, capabilities and versions.
 3. Politburo lists a pending request. Compare the same short confirmation code on OLED and admin UI. Bind it to the request, both identities and fresh handshake data. An optional full fingerprint is available. The authenticated operator explicitly accepts or rejects. Expired attempts cannot be reused.
 4. Approval supplies the relay name, management policy, trusted authority, broker endpoint/port, TLS trust, per-relay credentials and client ID, topic scope, security parameters, NTP defaults, rotation policy and telemetry cadence. Keep private identity material local to the intended peer except authorized backup.
-5. Stage and validate a complete configuration before switching authority. Retry an interrupted exchange idempotently. Never combine partial credentials with active settings. Keep the old working mode until the transition commits. Disable local content writes and standalone input topics in managed mode.
+5. Stage and validate a complete configuration before switching authority. Retry an interrupted exchange idempotently. Never combine partial credentials with active settings. Keep the old working mode until the transition commits. Disable standalone MQTT authoring. Local admin edits during an outage use the temporary fallback path.
 6. Submit existing standalone display associations for approval. Retain the local bonds while approval is pending. Central approval is required for managed content. Do not erase existing visible content simply because the server is temporarily unreachable.
 
 Physical recovery permits Wi-Fi profiles, enterprise authentication, IP, DNS and time-server changes only. It cannot change the authority, broker credentials, trusted identity, keys or content. Full re-enrollment requires a confirmed local reset.

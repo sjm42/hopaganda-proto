@@ -1,8 +1,8 @@
 # Development plan and acceptance
 
-Release numbers below describe the **relay** sequence. 1.0.0, developed as 0.2.0, is the first release of the standalone
-system; Politburo arrives in 1.2 or 2.0, not decided yet. Repositories release independently. Hardware observations made
-with vendor firmware are not Hopaganda test results.
+Release numbers below describe the relay sequence unless a component is named. The first standalone release was
+1.0.0, developed as 0.2.0. Repositories release independently. The first managed release is unassigned.
+Hardware observations made with vendor firmware are not Hopaganda test results.
 
 The [firmware requirements](collaboration.md#firmware-requirements) apply to every firmware milestone.
 
@@ -19,9 +19,9 @@ specifications. Only the relay assigns standalone revisions. Public reports omit
 remain a separate privileged operation. A retained replay after a REST edit must preserve the edit. A failed
 write must preserve both the previous state and its source bookkeeping.
 
-The six hand-derived vectors matched an independent Python encoding and the Linux codec tests. A separate
-read-only design review remains open. Persistence, broker behavior and physical delivery still require their
-own integration tests.
+The six hand-derived vectors matched an independent Python encoding and the Linux codec tests. The
+[2026-12-16 design review](design-review-2026-12-16.md) records the findings at that checkpoint. See the later
+milestones for implementation and verification evidence.
 
 ## Relay 0.1.0 · standalone Wi-Fi and diagnostics
 
@@ -61,9 +61,53 @@ works. Measured so far: a full refresh takes 33 s, a check-in visit 0.8 s, rende
 about 80 KiB of its 192 KiB stack. A 5,210-byte frame took 2.8 s over BLE. Open: sleep current, Wi-Fi coexistence
 under load, a second display, and a longer range test.
 
-## Relay 1.2 or 2.0 · managed installation
+## 2026-12-19 · standalone checkout after the dependency refresh
 
-- [ ] Debian service, dedicated broker, authorization integration, scoped password updates, content sharing, preview, approval, status history and outage recovery.
+| Checkout | Manifest version |
+|---|---:|
+| Protocol library | 1.2.0 |
+| Renderer | 1.2.0 |
+| Relay | 1.2.2 |
+| Display | 1.1.2 |
+| hopg-cli | 1.0.0 |
+| Politburo | Design only |
+
+These are checkout versions after the operator's version bumps and Cargo updates. The relay and display
+lockfiles resolve the sibling protocol and renderer to 1.2.0. The newest BLE greeting layout requires paired
+relay and display builds. The settings exchange, token storage and relay replacement restore belong to this
+standalone work. Their hardware verification is separate from the 1.0.0 bench results above.
+
+Linux checks passed on the updated lockfiles with stable Rust. Protocol ran all workspace features (53 tests)
+and built without default features. Renderer ran all features (44 tests including the doctest). Display passed
+55 host tests. Relay passed 47 host tests with the built CLI and `--include-ignored`. No board or broker was
+used for these checks. Release images: relay 3,167,392 bytes and display 2,188,752 bytes, each about a third to a
+half of its 6 MiB slot.
+
+This round added relay-distributed display settings with per-field inheritance, display names, full relay backups
+with BLE bonds and identity takeover, maintenance on request with a link to the display's page, immediate
+report-back check-ins, firmware transfers that resume after a dropped link or a busy relay, and a quieter display
+console. On the bench, with two displays on one relay, a BLE firmware update finished while the other display
+checked in and fetched content.
+
+- [ ] Hand relay settings to a display: inherited and local fields, **Use relay settings**, the name on its page.
+- [ ] Restore a full backup on a second relay board: identity takeover, bonds, display Wi-Fi.
+- [ ] Request maintenance from the relay: green press shows the access screen, a timer wake keeps the content, the
+  list links to the page and drops the link when the display leaves.
+- [ ] Unbound display with Wi-Fi: stays in maintenance; below 3.5 V on battery sleeps with button-only wake.
+- [ ] Time PBKDF2 token checks on the display and the cost of report-back visits.
+
+## Next · managed installation
+
+The first Politburo pilot uses manual TLS/MQTT commissioning and one default per relay. Local admins can change
+the default during an outage, and Politburo resumes authority after synchronization.
+[Implementation plan](https://github.com/sjm42/hopaganda-politburo/blob/master/docs/implementation-plan.md)
+
+- [ ] Prove the durable content and publication path on Linux with a simulated relay and disposable broker.
+- [ ] Add managed relay defaults, local admin fallback and per-sign delivery reports. Prove outage handback,
+  including when the restored central default has the same revision it had before the outage.
+- [ ] Add the operator edit/preview/status flow, deliver paste-ready commissioning instructions and rehearse
+  recovery. Guest Wi-Fi rotates through ordinary overnight edits.
+- [ ] Extend the pilot to HTTPS enrollment, automated authorization, display reassignment and independent settings.
 - [ ] Evaluate pure Rust hybrid protection independently. Verify identity confirmation, rekey, counter persistence, revocation and database recovery before enabling any experimental security profile.
 
 ## Later · private radio extension

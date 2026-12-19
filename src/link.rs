@@ -26,6 +26,13 @@ pub const MAX_FIRMWARE_BYTES: usize = 32;
 pub const MAX_CHUNK_BYTES: usize = 480;
 /// Largest compressed frame stream a relay may offer.
 pub const MAX_STREAM_BYTES: u32 = 256 * 1024;
+/// Seconds a display keeps a firmware transfer going without a new chunk, reconnecting after a dropped link or waiting
+/// while the relay answers busy. Then it gives the update up until a later check-in.
+pub const FIRMWARE_RESUME_S: u64 = 60;
+/// Seconds a relay keeps a display's firmware turn after its last offer or chunk. Longer than [`FIRMWARE_RESUME_S`], so
+/// a display that resumes finds its turn still held.
+pub const FIRMWARE_TURN_S: u64 = 90;
+const _: () = assert!(FIRMWARE_TURN_S > FIRMWARE_RESUME_S);
 
 const HELLO: u8 = 0;
 const SYNC: u8 = 1;
@@ -33,6 +40,7 @@ const FETCH: u8 = 2;
 const STORED: u8 = 3;
 const FIRMWARE: u8 = 4;
 const FIRMWARE_FETCH: u8 = 5;
+const SETTINGS: u8 = 6;
 const WELCOME: u8 = 0;
 const REJECTED: u8 = 1;
 const OFFER: u8 = 2;
@@ -41,6 +49,7 @@ const CHUNK: u8 = 4;
 const ACK: u8 = 5;
 const FIRMWARE_OFFER: u8 = 6;
 const FIRMWARE_BUILD_OFFER: u8 = 7;
+const SETTINGS_RECORD: u8 = 8;
 
 /// Service data that a relay advertises under [`SERVICE_UUID`]: link version, then flags.
 pub fn advertisement(enrolling: bool) -> [u8; 2] {
@@ -69,6 +78,8 @@ pub enum Request<'a> {
     Firmware,
     /// Bytes of the offered firmware package, named by its SHA-256, from a byte offset. Answered with `Chunk`.
     FirmwareFetch { digest: [u8; 32], offset: u32 },
+    /// After a `Welcome` that names settings the display does not hold: send them. Answered with `Settings`.
+    Settings,
 }
 
 /// A display's identity, capabilities and state, sent at every check-in.
@@ -95,7 +106,37 @@ pub struct Hello<'a> {
     pub stored: Option<FrameState>,
     /// The frame physically on the panel, after a completed refresh.
     pub applied: Option<FrameState>,
+    /// Settings from the relay the display holds, and which fields it overrides locally. Sent by displays that
+    /// announce [`Features::SETTINGS`]; encoded only when present, after `applied`.
+    pub settings: Option<SettingsState>,
+    /// The display's IPv4 address while it serves its maintenance page on station Wi-Fi, so the relay can link to it.
+    /// Encoded only when present, after `settings`, which is then written even when absent.
+    pub address: Option<[u8; 4]>,
 }
+
+/// The display's side of relay settings, reported in `Hello`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SettingsState {
+    /// The fingerprint of the relay record the display holds, if any.
+    pub fingerprint: Option<[u8; 32]>,
+    /// Fields set locally on the display, as a mask of [`crate::settings::Field::bit`].
+    pub local: u32,
+}
+
+/// The relay's settings for a display, named in `Welcome`, and what the operator asked of it once. The requests are
+/// one byte of flags: 1 drop local values, 2 enter maintenance; other bits are refused.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SettingsOffer {
+    /// The SHA-256 of the encoded record this display should hold.
+    pub fingerprint: [u8; 32],
+    /// The operator asked this display to drop its local values and inherit every field.
+    pub reset_local: bool,
+    /// The operator asked this display to enter maintenance after this check-in instead of sleeping.
+    pub maintenance: bool,
+}
+
+const RESET_LOCAL: u8 = 1;
+const ENTER_MAINTENANCE: u8 = 2;
 
 /// A display's power source and charging state, as its charger reports it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -136,6 +177,9 @@ impl Features {
     /// Accepts the relay's UTC offset in `Welcome`. The relay sends it to no other display: older decoders reject
     /// the extra bytes.
     pub const LOCAL_TIME: u32 = 32;
+    /// Takes settings from the relay: `Welcome` may name them, and the display may ask with `Settings`. The relay
+    /// names them to no other display.
+    pub const SETTINGS: u32 = 64;
 
     pub fn has(self, feature: u32) -> bool {
         self.0 & feature != 0
@@ -170,8 +214,12 @@ pub enum Response<'a> {
         /// network time may adopt it from its bound relay.
         utc_ms: Option<u64>,
         /// The relay's local time zone offset from UTC in minutes, at this moment and daylight saving included, for
-        /// displays that announce [`Features::LOCAL_TIME`]. Encoded only when set; see [`UTC_OFFSET_MIN`].
+        /// displays that announce [`Features::LOCAL_TIME`]. Encoded only when set or followed by settings; see
+        /// [`UTC_OFFSET_MIN`].
         utc_offset_min: Option<i16>,
+        /// The relay's settings for this display, for displays that announce [`Features::SETTINGS`]. Encoded only
+        /// when present.
+        settings: Option<SettingsOffer>,
     },
     Rejected(Reject),
     /// Answer to `Sync`: hold this frame. Identical pixels need no transfer, only `Stored`.
@@ -187,6 +235,9 @@ pub enum Response<'a> {
     Ack,
     /// Answer to `Firmware`: a firmware package for this display's model. The display decides whether to take it.
     Firmware(FirmwareOffer<'a>),
+    /// Answer to `Settings`: the encoded record of [`crate::settings::DisplaySettings`], at most
+    /// [`crate::settings::MAX_SETTINGS_BYTES`].
+    Settings(&'a [u8]),
 }
 
 /// A display firmware package the relay holds: the version inside, the package length and its SHA-256. The package
@@ -323,6 +374,26 @@ pub fn encode_request(request: &Request<'_>) -> Result<Vec<u8>, Error> {
             }
             frame(hello.stored, emit)?;
             frame(hello.applied, emit)?;
+            // Left out when absent, so a Hello without them is byte for byte what older relays read.
+            match hello.settings {
+                Some(state) => {
+                    emit(&[1]);
+                    match state.fingerprint {
+                        None => emit(&[0]),
+                        Some(fingerprint) => {
+                            emit(&[1]);
+                            emit(&fingerprint);
+                        }
+                    }
+                    varint(state.local.into(), emit);
+                }
+                None if hello.address.is_some() => emit(&[0]),
+                None => {}
+            }
+            if let Some(address) = hello.address {
+                emit(&[1]);
+                emit(&address);
+            }
         }
         Request::Sync => emit(&[SYNC]),
         Request::Fetch { revision, offset } => {
@@ -343,6 +414,7 @@ pub fn encode_request(request: &Request<'_>) -> Result<Vec<u8>, Error> {
             emit(digest);
             varint((*offset).into(), emit);
         }
+        Request::Settings => emit(&[SETTINGS]),
     }
     finish(output)
 }
@@ -357,6 +429,7 @@ pub fn encode_response(response: &Response<'_>) -> Result<Vec<u8>, Error> {
             status,
             utc_ms,
             utc_offset_min,
+            settings,
         } => {
             emit(&[WELCOME]);
             emit(&relay.0);
@@ -368,14 +441,23 @@ pub fn encode_response(response: &Response<'_>) -> Result<Vec<u8>, Error> {
                     varint(*ms, emit);
                 }
             }
-            // Left out when unset, so a Welcome without it is byte for byte what older displays read.
+            // Left out when unset and nothing follows, so a Welcome without it is byte for byte what older displays
+            // read.
             match utc_offset_min {
+                None if settings.is_some() => emit(&[0]),
                 None => {}
                 Some(minutes) if UTC_OFFSET_MIN.contains(minutes) => {
                     emit(&[1]);
                     emit(&minutes.to_le_bytes());
                 }
                 Some(_) => return Err(Error::InvalidTag),
+            }
+            if let Some(offer) = settings {
+                emit(&[1]);
+                emit(&offer.fingerprint);
+                let flags = if offer.reset_local { RESET_LOCAL } else { 0 }
+                    | if offer.maintenance { ENTER_MAINTENANCE } else { 0 };
+                emit(&[flags]);
             }
         }
         Response::Rejected(reason) => emit(&[REJECTED, *reason as u8]),
@@ -424,6 +506,14 @@ pub fn encode_response(response: &Response<'_>) -> Result<Vec<u8>, Error> {
                 emit(&[offer.force as u8]);
             }
         }
+        Response::Settings(record) => {
+            if record.len() > crate::settings::MAX_SETTINGS_BYTES {
+                return Err(Error::TooLarge);
+            }
+            emit(&[SETTINGS_RECORD]);
+            varint(record.len() as u64, emit);
+            emit(record);
+        }
     }
     finish(output)
 }
@@ -455,7 +545,7 @@ impl<'a> Reader<'a> {
         Ok(())
     }
 
-    fn text(&mut self, limit: usize) -> Result<&'a str, Error> {
+    pub(crate) fn text(&mut self, limit: usize) -> Result<&'a str, Error> {
         let length = self.varint()?;
         if length > limit as u64 {
             return Err(Error::TooLarge);
@@ -516,6 +606,7 @@ pub fn decode_request(bytes: &[u8]) -> Result<Request<'_>, Error> {
         }
         STORED => Request::Stored(r.frame_state()?),
         FIRMWARE => Request::Firmware,
+        SETTINGS => Request::Settings,
         FIRMWARE_FETCH => {
             let (digest, rest) = r.0.split_first_chunk().ok_or(Error::Truncated)?;
             r.0 = rest;
@@ -581,6 +672,28 @@ impl<'a> Reader<'a> {
         };
         let stored = r.frame()?;
         let applied = r.frame()?;
+        // A display before relay settings ends here.
+        let settings = if !r.0.is_empty() && r.present()? {
+            let fingerprint = if r.present()? {
+                let (fingerprint, rest) = r.0.split_first_chunk().ok_or(Error::Truncated)?;
+                r.0 = rest;
+                Some(*fingerprint)
+            } else {
+                None
+            };
+            let local = r.varint()?.try_into().map_err(|_| Error::InvalidVarint)?;
+            Some(SettingsState { fingerprint, local })
+        } else {
+            None
+        };
+        // A display before maintenance addresses ends here.
+        let address = if !r.0.is_empty() && r.present()? {
+            let (address, rest) = r.0.split_first_chunk().ok_or(Error::Truncated)?;
+            r.0 = rest;
+            Some(*address)
+        } else {
+            None
+        };
         Ok(Hello {
             display,
             model,
@@ -596,6 +709,8 @@ impl<'a> Reader<'a> {
             relay_rssi_dbm,
             stored,
             applied,
+            settings,
+            address,
         })
     }
 }
@@ -625,11 +740,28 @@ pub fn decode_response(bytes: &[u8]) -> Result<Response<'_>, Error> {
             } else {
                 None
             };
+            // A relay before settings, or a display it has none for, ends here.
+            let settings = if !r.0.is_empty() && r.present()? {
+                let (fingerprint, rest) = r.0.split_first_chunk().ok_or(Error::Truncated)?;
+                r.0 = rest;
+                let flags = r.byte()?;
+                if flags & !(RESET_LOCAL | ENTER_MAINTENANCE) != 0 {
+                    return Err(Error::InvalidTag);
+                }
+                Some(SettingsOffer {
+                    fingerprint: *fingerprint,
+                    reset_local: flags & RESET_LOCAL != 0,
+                    maintenance: flags & ENTER_MAINTENANCE != 0,
+                })
+            } else {
+                None
+            };
             Response::Welcome {
                 relay,
                 status,
                 utc_ms,
                 utc_offset_min,
+                settings,
             }
         }
         REJECTED => Response::Rejected(match r.byte()? {
@@ -694,6 +826,15 @@ pub fn decode_response(bytes: &[u8]) -> Result<Response<'_>, Error> {
                 return Err(Error::InvalidTag);
             }
             Response::Firmware(offer)
+        }
+        SETTINGS_RECORD => {
+            let length = r.varint()?;
+            if length > crate::settings::MAX_SETTINGS_BYTES as u64 {
+                return Err(Error::TooLarge);
+            }
+            let (record, rest) = r.0.split_at_checked(length as usize).ok_or(Error::Truncated)?;
+            r.0 = rest;
+            Response::Settings(record)
         }
         _ => return Err(Error::InvalidTag),
     };

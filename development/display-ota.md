@@ -55,8 +55,9 @@ stays as the service path. The wire messages and package format are in
    more.
 
 When the link drops mid-transfer, the display reconnects in the same wake, greets the relay and resumes at the
-next missing chunk, up to three times; the relay's 30 s slot still holds for it. A transfer that cannot resume, or
-was cut by a relay restart or a display timeout, starts over at a later check-in. The relay console
+next missing chunk. A relay answering `Busy` is asked again after 3 s. Both go on until `FIRMWARE_RESUME_S` (60 s)
+pass without a new chunk, and the relay's slot (`FIRMWARE_TURN_S`, 90 s) still holds for it. A transfer that cannot
+resume, or was cut by a relay restart, starts over at a later check-in. The relay console
 logs the offer, progress every 10 % with the rate, and how the transfer ended; the Displays tab shows a progress bar
 per display.
 
@@ -110,8 +111,9 @@ relay's own HTTP update does the same with project `hopaganda-relay`.
   added by the new version are refused by older firmware, so a release that adds settings fields needs care.
 - **One at a time.** The relay hands firmware to one display at a time. Another display asking meanwhile hears that
   nothing is on offer and asks again at its next check-in, so a rollout spreads across the check-in schedules. The
-  slot frees at the last chunk, or 30 s after the last fetch of a stalled transfer, which then cannot resume beside
-  a newer one (`Busy`).
+  slot frees at the last chunk, or 90 s after the last fetch of a stalled transfer, which then cannot resume beside
+  a newer one (`Busy`). On the bench a display finished its update while a second display checked in and fetched
+  content.
 
 ## Hardware results
 

@@ -4,8 +4,8 @@ use hopaganda_proto::{
     DeviceId, Error,
     link::{
         Features, FirmwareOffer, FrameOffer, FrameState, Hello, LINK_VERSION, MAX_CHUNK_BYTES, Power, Reject, Request,
-        Response, Start, Status, advertisement, decode_request, decode_response, encode_request, encode_response,
-        parse_advertisement,
+        Response, SettingsOffer, SettingsState, Start, Status, advertisement, decode_request, decode_response,
+        encode_request, encode_response, parse_advertisement,
     },
 };
 
@@ -34,6 +34,8 @@ fn minimal() -> Hello<'static> {
         relay_rssi_dbm: None,
         stored: None,
         applied: None,
+        settings: None,
+        address: None,
     }
 }
 
@@ -142,6 +144,7 @@ fn response_vectors_round_trip() {
                 status: Status::Enrolled,
                 utc_ms: None,
                 utc_offset_min: None,
+                settings: None,
             },
         ),
         (
@@ -151,6 +154,7 @@ fn response_vectors_round_trip() {
                 status: Status::Known,
                 utc_ms: Some(1_765_000_000_123),
                 utc_offset_min: None,
+                settings: None,
             },
         ),
         (
@@ -161,6 +165,7 @@ fn response_vectors_round_trip() {
                 status: Status::Known,
                 utc_ms: Some(1_765_000_000_123),
                 utc_offset_min: Some(120),
+                settings: None,
             },
         ),
         (
@@ -171,6 +176,7 @@ fn response_vectors_round_trip() {
                 status: Status::Known,
                 utc_ms: None,
                 utc_offset_min: Some(-300),
+                settings: None,
             },
         ),
         (
@@ -180,6 +186,7 @@ fn response_vectors_round_trip() {
                 status: Status::Removed,
                 utc_ms: None,
                 utc_offset_min: None,
+                settings: None,
             },
         ),
         ("01 01 02", Response::Rejected(Reject::Unknown)),
@@ -204,7 +211,9 @@ fn malformed_welcome_offsets_are_rejected() {
     assert_eq!(welcome("01 a1 05"), Err(Error::InvalidTag));
     assert_eq!(welcome("01 78"), Err(Error::Truncated));
     assert_eq!(welcome("02 78 00"), Err(Error::InvalidTag));
-    assert_eq!(welcome("01 78 00 00"), Err(Error::TrailingBytes));
+    // A trailing absent settings flag is valid; anything after it is not.
+    assert_eq!(welcome("01 78 00 00"), Ok(Some(120)));
+    assert_eq!(welcome("01 78 00 00 00"), Err(Error::TrailingBytes));
     // An explicit absent flag decodes like the shorter Welcome.
     assert_eq!(welcome("00"), Ok(None));
     let out_of_range = Response::Welcome {
@@ -212,6 +221,7 @@ fn malformed_welcome_offsets_are_rejected() {
         status: Status::Known,
         utc_ms: None,
         utc_offset_min: Some(1441),
+        settings: None,
     };
     assert_eq!(encode_response(&out_of_range), Err(Error::InvalidTag));
 }
@@ -223,7 +233,13 @@ fn malformed_hellos_are_rejected() {
     for end in 0..good.len() {
         assert!(decode_request(&good[..end]).is_err(), "prefix {end}");
     }
-    let mut trailing = good.clone();
+    // Explicit absent settings and address read like the shorter Hello; anything after them is trailing.
+    let mut absent = good.clone();
+    absent.push(0);
+    assert!(decode_request(&absent).is_ok());
+    absent.push(0);
+    assert_eq!(decode_request(&absent), Ok(Request::Hello(minimal())));
+    let mut trailing = absent.clone();
     trailing.push(0);
     assert_eq!(decode_request(&trailing), Err(Error::TrailingBytes));
 
@@ -283,7 +299,7 @@ fn malformed_responses_are_rejected() {
         Err(Error::InvalidTag)
     );
     assert_eq!(decode_response(&hex("01 01 05")), Err(Error::InvalidTag));
-    assert_eq!(decode_response(&hex("01 08")), Err(Error::InvalidTag));
+    assert_eq!(decode_response(&hex("01 09")), Err(Error::InvalidTag));
     assert_eq!(decode_response(&hex("01 02")), Err(Error::Truncated));
     assert_eq!(decode_response(&hex("01 01 02 00")), Err(Error::TrailingBytes));
     assert_eq!(decode_response(&hex("01 00 00 11")), Err(Error::Truncated));
@@ -516,4 +532,101 @@ fn maintenance_start() {
     assert_eq!(encode_request(&Request::Hello(hello)).unwrap(), bytes);
     bytes[at] = 6;
     assert_eq!(decode_request(&bytes), Err(Error::InvalidTag));
+}
+
+#[test]
+fn settings_messages_round_trip() {
+    // MINIMAL, then settings present (01), no fingerprint (00), local fields 0 and 11: 0x801 = 81 10.
+    let state = Hello {
+        settings: Some(SettingsState {
+            fingerprint: None,
+            local: 0x801,
+        }),
+        ..minimal()
+    };
+    let bytes = hex(&format!("{MINIMAL} 01 00 81 10"));
+    assert_eq!(decode_request(&bytes), Ok(Request::Hello(state)));
+    assert_eq!(encode_request(&Request::Hello(state)).unwrap(), bytes);
+    let held = Hello {
+        settings: Some(SettingsState {
+            fingerprint: Some([0x22; 32]),
+            local: 0,
+        }),
+        ..minimal()
+    };
+    let bytes = hex(&format!("{MINIMAL} 01 01 {} 00", ["22"; 32].join(" ")));
+    assert_eq!(decode_request(&bytes), Ok(Request::Hello(held)));
+    assert_eq!(encode_request(&Request::Hello(held)).unwrap(), bytes);
+
+    // In maintenance at 192.0.2.17: no settings (00), then the address (01 c0 00 02 11).
+    let serving = Hello {
+        start: Start::Maintenance,
+        address: Some([192, 0, 2, 17]),
+        ..minimal()
+    };
+    let mut bytes = hex(&format!("{MINIMAL} 00 01 c0 00 02 11"));
+    bytes[START_AT] = 5;
+    assert_eq!(decode_request(&bytes), Ok(Request::Hello(serving)));
+    assert_eq!(encode_request(&Request::Hello(serving)).unwrap(), bytes);
+    assert_eq!(decode_request(&bytes[..bytes.len() - 1]), Err(Error::Truncated));
+    // After settings.
+    let both = Hello {
+        address: Some([192, 0, 2, 17]),
+        ..state
+    };
+    let bytes = hex(&format!("{MINIMAL} 01 00 81 10 01 c0 00 02 11"));
+    assert_eq!(decode_request(&bytes), Ok(Request::Hello(both)));
+    assert_eq!(encode_request(&Request::Hello(both)).unwrap(), bytes);
+
+    // Known, clock unset (00), no offset but settings follow (00), settings (01), fingerprint, reset local (01).
+    let welcome = Response::Welcome {
+        relay: RELAY,
+        status: Status::Known,
+        utc_ms: None,
+        utc_offset_min: None,
+        settings: Some(SettingsOffer {
+            fingerprint: [0x33; 32],
+            reset_local: true,
+            maintenance: false,
+        }),
+    };
+    let bytes = hex(&format!(
+        "01 00 00 11 22 33 44 55 01 00 00 01 {} 01",
+        ["33"; 32].join(" ")
+    ));
+    assert_eq!(decode_response(&bytes), Ok(welcome));
+    assert_eq!(encode_response(&welcome).unwrap(), bytes);
+    // Flags 03: drop local values and enter maintenance. Unknown bits are refused.
+    let both = Response::Welcome {
+        relay: RELAY,
+        status: Status::Known,
+        utc_ms: None,
+        utc_offset_min: None,
+        settings: Some(SettingsOffer {
+            fingerprint: [0x33; 32],
+            reset_local: true,
+            maintenance: true,
+        }),
+    };
+    let mut flagged = bytes.clone();
+    *flagged.last_mut().unwrap() = 3;
+    assert_eq!(decode_response(&flagged), Ok(both));
+    assert_eq!(encode_response(&both).unwrap(), flagged);
+    let mut bad = bytes.clone();
+    *bad.last_mut().unwrap() = 4;
+    assert_eq!(decode_response(&bad), Err(Error::InvalidTag));
+    assert_eq!(decode_response(&bytes[..bytes.len() - 1]), Err(Error::Truncated));
+
+    assert_eq!(encode_request(&Request::Settings).unwrap(), hex("01 06"));
+    assert_eq!(decode_request(&hex("01 06")), Ok(Request::Settings));
+    assert_eq!(decode_request(&hex("01 06 00")), Err(Error::TrailingBytes));
+    let record = hex("09 01 00");
+    let response = Response::Settings(&record);
+    assert_eq!(encode_response(&response).unwrap(), hex("01 08 03 09 01 00"));
+    assert_eq!(decode_response(&hex("01 08 03 09 01 00")), Ok(response));
+    assert_eq!(decode_response(&hex("01 08 04 09 01 00")), Err(Error::Truncated));
+    // 508 bytes is past the record limit.
+    assert_eq!(decode_response(&hex("01 08 fc 03")), Err(Error::TooLarge));
+    assert_eq!(encode_response(&Response::Settings(&[0; 508])), Err(Error::TooLarge));
+    assert!(encode_response(&Response::Settings(&[0; 507])).is_ok());
 }
