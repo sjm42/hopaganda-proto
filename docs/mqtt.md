@@ -17,7 +17,8 @@ the relay default route and the one-frame BLE delivery path.
 
 Use one shared broker, a dedicated managed root, an enrolled account per relay and the direction-specific permissions
 below. The relay accepts its own central default and settings. Physical BLE pairing and central approval determine
-which signs receive managed content. HTTPS handles enrollment, recovery exchanges and backup uploads. Per-display
+which signs receive managed content. HTTPS handles enrollment, pending display pairings, recovery exchanges and
+backup uploads. Per-display
 content routes in the general table are for later work.
 
 | Topic | Publisher | Payload | QoS | Retain |
@@ -28,7 +29,7 @@ content routes in the general table are for later work.
 | `relay/R/config/reported` | Relay R | Last durably accepted settings revision or a settings error | 1 | Yes |
 | `relay/R/reported` | Relay R | v1 Report acknowledging the durable central default | 1 | Yes |
 | `relay/R/availability`, `relay/R/status` | Relay R | Broker presence and relay status, including fallback state | 1 | Yes |
-| `relay/R/display/D/status` | Relay R | Pending association or per-sign check-in, observed settings and last confirmed central content, with observation time when known | 1 | Yes |
+| `relay/R/display/D/status` | Relay R | Per-sign check-in, observed settings and last confirmed central content, with observation time when known | 1 | Yes |
 
 Freeze the settings, association and status schemas before implementation. Content, settings and associations
 have independent revision streams and acknowledgements. Politburo issues each revision as

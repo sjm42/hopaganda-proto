@@ -44,9 +44,9 @@ not erase anything already on a disconnected device. The relay accepts no local 
    mode until the transition commits. A change to the candidate certificate aborts the attempt. After management
    starts, changing the trust pin requires deliberate local action. Disable local authoring, local managed settings
    changes and standalone MQTT authoring.
-6. Submit existing BLE associations for Politburo approval. Retain their local bonds while approval is pending.
-   A pending sign looks like a freshly paired sign with no content. Approved signs can receive the current
-   central default and settings. An outage alone does not clear displayed pixels.
+6. Submit existing BLE associations for Politburo approval over device HTTPS. Retain their local bonds while
+   approval is pending. A pending sign looks like a freshly paired sign with no content. Approved signs can
+   receive the current central default and settings. An outage alone does not clear displayed pixels.
 
 Physical recovery permits repairing network reachability and restoring a local relay archive. It does not let the
 operator select a different content or management authority. Trust replacement after a lost server key is an explicit
@@ -65,10 +65,10 @@ with passkey entry. The display shows a six-digit code and the operator types it
 [BLE link](link.md) defines pairing and bonding.
 
 The relay records the factory ID, model, physical dimensions, pixel format and palette, power capabilities and
-firmware version. In standalone mode the local operator completes enrollment. In managed mode the relay sends the
-pending association to Politburo for approval before granting managed content and settings. Bind the approval to
-that relay and pairing attempt. Keep the pending decision distinct from a transport failure. A sign belongs to
-one relay and can change relays through physical reassociation.
+firmware version. In standalone mode the local operator completes enrollment. In managed mode the relay submits the
+pending association to Politburo over device HTTPS, as it did its own enrollment, before granting managed content
+and settings. Bind the approval to that relay and pairing attempt. Keep the pending decision distinct from a
+transport failure. A sign belongs to one relay and can change relays through physical reassociation.
 
 ## Removal and return
 
