@@ -6,17 +6,20 @@
 
 ```text
 Standalone     browser / REST / optional MQTT → relay → BLE displays
-Managed        integrations → Politburo → MQTT broker → Wi-Fi relays → BLE displays
+Managed data   integrations → Politburo ⇄ MQTT broker ⇄ Wi-Fi relays ⇄ BLE displays
+Managed admin                 Politburo ⇄ device HTTPS ⇄ Wi-Fi relays
 Extended       broker → Wi-Fi bridge → private LoRa link → remote relay → BLE displays
 ```
 
-Arrows show content flow. Relays open outbound connections. A display initiates its BLE connection. Status travels back up the same route. Management traffic runs on the infrastructure network. The guest SSID displayed to visitors is independent.
+Relays open outbound connections. A display initiates its BLE connection. Content and status use the data path.
+Enrollment and backup uploads use device HTTPS. The guest SSID displayed to visitors is independent.
 
 A standalone installation works with a relay, browser and displays. It requires no broker, public Internet, account or central service. First bring-up works without any external panels. The onboard OLED shows diagnostics only. It has no display ID, enrollment or delivery acknowledgement.
 
 Politburo is planned as an optional Rust service on a Debian VM. Integrations use its REST API. Politburo owns managed
-desired content and MQTT publications. It can share the VM with a dedicated broker and local time service. The pilot
-uses manual relay provisioning and local BLE pairing. Relays initiate connections.
+desired content, operating settings and approvals. Relays initiate both TLS MQTT for normal fleet traffic and device
+HTTPS for enrollment, archive uploads and recovery. Device listeners may be public. The pilot uses physical BLE
+pairing and central approval of displays.
 [Implementation plan](https://github.com/sjm42/hopaganda-politburo/blob/master/docs/implementation-plan.md)
 
 The future bridge subscribes on behalf of assigned remote relays and forwards protected application messages. Wi-Fi commissioning precedes remote installation. See [radio scope](lora.md).
@@ -57,17 +60,17 @@ When several updates arrive during a refresh, finish the active refresh and keep
 | Responsibility | Standalone | Managed |
 |---|---|---|
 | Desired content and revision allocation | Relay, via REST/editor and optional MQTT | Politburo, via its API. The relay keeps a separate BLE frame revision. |
-| Content during an outage | Local operation | Cached desired content or an admin's local fallback until Politburo reconciles |
-| Display association | Local approval | Local BLE pairing in the pilot. Central approval is later work. |
-| Display timings and defaults | Local display overrides, then relay settings or firmware defaults | Local layering in the pilot proposal. Central settings policy is a separate decision. |
-| Wi-Fi, IP and DNS | Local | Local recovery |
+| Content during an outage | Local operation | Last usable cached central content |
+| Display association | Local approval | Physical BLE pairing with central approval |
+| Display timings and defaults | Local display overrides, then relay settings or firmware defaults | Politburo owns the operating policy and the relay reports what each display adopted. |
+| Wi-Fi, IP and DNS | Local | Politburo owns each relay's Wi-Fi profiles and displays inherit them. The first join and emergency repair are local. Central changes revert to the last working set on failure. |
 | Time | Local configuration | Central default with local override |
 | Broker access and key policy | Local, if enabled | Enrollment and authorized updates |
 | Physical reset | Available | Available |
 
-All bound signs on a pilot relay inherit its one default. Explicit `Blank` clears the content of that default. An
-authorized local fallback is temporary and changes neither the central default nor the relay's managed identity.
-On successful reconciliation, central content becomes the relay's default for subsequent BLE check-ins.
+All approved signs on a pilot relay inherit its one default and display policy. Explicit `Blank` clears the
+content of that default. A managed relay remains managed through a network outage and serves the last usable
+central state. Green-button check-ins continue over BLE.
 [Enrollment](enrollment.md) covers changes of ownership.
 
 ## Out of scope

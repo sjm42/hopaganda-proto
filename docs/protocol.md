@@ -69,8 +69,8 @@ default. SSIDs, passwords and QR text are literal. Use booleans encoded as 0 or 
 
 For standalone inputs, topic and target must agree. An upstream publisher's revision belongs to its input stream.
 Normalize to the local authority's revision before persistence. In managed mode Politburo supplies the central
-revision for the relay default. BLE uses relay-local frame revisions so a temporary local fallback does not advance
-the central sequence. [Managed MQTT mapping](mqtt.md#managed-pilot)
+revision for the relay default. BLE uses relay-local frame revisions to identify frame offers and applied pixels.
+[Managed MQTT mapping](mqtt.md#managed-pilot)
 
 ## Reports and heartbeats
 

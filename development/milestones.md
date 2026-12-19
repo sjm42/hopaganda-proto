@@ -89,25 +89,40 @@ report-back check-ins, firmware transfers that resume after a dropped link or a 
 console. On the bench, with two displays on one relay, a BLE firmware update finished while the other display
 checked in and fetched content.
 
-- [ ] Hand relay settings to a display: inherited and local fields, **Use relay settings**, the name on its page.
-- [ ] Restore a full backup on a second relay board: identity takeover, bonds, display Wi-Fi.
-- [ ] Request maintenance from the relay: green press shows the access screen, a timer wake keeps the content, the
+- [x] Hand relay settings to a display: inherited and local fields, **Use relay settings**, the name on its page.
+- [x] Restore a full backup on a second relay board: identity takeover, bonds, display Wi-Fi. On 2026-12-20 a
+  new board took over a working relay: its displays checked in without pairing, and DHCP gave it the old address
+  because it took over the Wi-Fi MAC. A factory reset with the USER button, after its polarity fix, works on the
+  replacement.
+- [x] Request maintenance from the relay: green press shows the access screen, a timer wake keeps the content, the
   list links to the page and drops the link when the display leaves.
 - [ ] Unbound display with Wi-Fi: stays in maintenance; below 3.5 V on battery sleeps with button-only wake.
-- [ ] Time PBKDF2 token checks on the display and the cost of report-back visits.
+  Staying in maintenance works (2026-12-20). The low-battery rule is untested.
+- [ ] Time PBKDF2 token checks on the display and the cost of report-back visits. Not measured; token checks and
+  report-back visits felt quick on the bench (2026-12-20).
 
 ## Next · managed installation
 
-The first Politburo pilot uses manual TLS/MQTT commissioning and one default per relay. Local admins can change
-the default during an outage, and Politburo resumes authority after synchronization.
+The first Politburo pilot uses one shared MQTT broker, an Internet-reachable HTTPS device endpoint and one central
+content default and display policy per relay. The despot approves devices and manages all content and settings.
+Managed relays continue serving cached policy through outages.
 [Implementation plan](https://github.com/sjm42/hopaganda-politburo/blob/master/docs/implementation-plan.md)
 
 - [ ] Prove the durable content and publication path on Linux with a simulated relay and disposable broker.
-- [ ] Add managed relay defaults, local admin fallback and per-sign delivery reports. Prove outage handback,
-  including when the restored central default has the same revision it had before the outage.
-- [ ] Add the operator edit/preview/status flow, deliver paste-ready commissioning instructions and rehearse
-  recovery. Guest Wi-Fi rotates through ordinary overnight edits.
-- [ ] Extend the pilot to HTTPS enrollment, automated authorization, display reassignment and independent settings.
+- [ ] Run both managed relay connections over ESP-IDF mbedTLS with TLS 1.3 and PSRAM buffers. Qualify the actual
+  HTTPS and broker certificates, cold-boot NTP gating and a concurrent BLE firmware transfer on the ESP32-S3.
+- [ ] Prove HTTPS enrollment, per-relay MQTT access and central approval of physically paired signs. Exercise
+  outages and green-button check-in while authoring remains central.
+- [ ] Distribute and enforce operational settings, Wi-Fi profiles and admin tokens on relays and their displays.
+  Confirm the settings each device adopted, and use the last effective check-in policy for fleet status.
+- [ ] Add the editor, preview and site-grouped status summary for content, firmware and missing devices. Deliver
+  paste-ready commissioning instructions and an operating manual. Rehearse local relay restore and recovery from
+  a daily Politburo database snapshot. Keep the current revocation journal on a database-only restore and
+  rehearse the despot's review before reopening device access after a full VM rollback.
+  Guest Wi-Fi rotates through ordinary overnight edits.
+- [ ] Upload relay archives automatically over HTTPS. Make the default 30-day retention configurable. Keep
+  archive retrieval separate from relay-local restore.
+- [ ] Extend the pilot to per-sign blank retirement, firmware distribution and per-sign policy if needed.
 - [ ] Evaluate pure Rust hybrid protection independently. Verify identity confirmation, rekey, counter persistence, revocation and database recovery before enabling any experimental security profile.
 
 ## Later · private radio extension

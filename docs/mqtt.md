@@ -1,6 +1,7 @@
 # MQTT mapping
 
-**Draft topic contract.** Use MQTT 3.1.1 over TCP with verified TLS for managed connections. Standalone MQTT is optional. Permit plaintext only for explicit standalone development. No broker-specific feature belongs in device firmware.
+**Draft topic contract.** Use MQTT 3.1.1 over TCP with verified TLS 1.3 for managed connections. Standalone MQTT
+is optional. Permit plaintext only for explicit standalone development. No broker-specific feature belongs in device firmware.
 
 A relay has one client ID derived from its full factory ID. Bind that ID to its account. Use configurable root `hopaganda/v1` and twelve lowercase hex digits for `R` (relay) or `D` (display). Standalone authors can use browser, REST or MQTT. Managed integrations only use Politburo's API.
 
@@ -14,29 +15,40 @@ the relay default route and the one-frame BLE delivery path.
 
 ## Managed pilot
 
-Use a dedicated managed root, a static account per relay and the direction-specific permissions below. The relay
-accepts only its own central default on `relay/R/set`. Existing local BLE associations determine which signs receive
-the relay's default. Per-display content routes in the general topic table are for later work.
+Use one shared broker, a dedicated managed root, an enrolled account per relay and the direction-specific permissions
+below. The relay accepts its own central default and settings. Physical BLE pairing and central approval determine
+which signs receive managed content. HTTPS handles enrollment, recovery exchanges and backup uploads. Per-display
+content routes in the general table are for later work.
 
 | Topic | Publisher | Payload | QoS | Retain |
 |---|---|---|---:|---|
 | `relay/R/set` | Politburo | v1 Content with relay target and central revision | 1 | Yes |
-| `relay/R/sync/request` | Relay R | Bounded request with a fresh correlation ID and highest accepted central revision | 1 | No |
-| `relay/R/sync/reply` | Politburo | Echoed correlation ID and current v1 Content | 1 | No |
+| `relay/R/config` | Politburo | Versioned relay operational settings, including infrastructure Wi-Fi profiles and admin token hash, and the display defaults | 1 | Yes |
+| `relay/R/displays` | Politburo | Versioned approved display associations and their names | 1 | Yes |
+| `relay/R/config/reported` | Relay R | Last durably accepted settings revision or a settings error | 1 | Yes |
 | `relay/R/reported` | Relay R | v1 Report acknowledging the durable central default | 1 | Yes |
 | `relay/R/availability`, `relay/R/status` | Relay R | Broker presence and relay status, including fallback state | 1 | Yes |
-| `relay/R/display/D/status` | Relay R | Per-sign check-in and last confirmed central progress, with observation time when known | 1 | Yes |
+| `relay/R/display/D/status` | Relay R | Pending association or per-sign check-in, observed settings and last confirmed central content, with observation time when known | 1 | Yes |
 
-Freeze the sync envelope and status schema before implementation. Request IDs are unique across reconnects and
-relay restarts. Accept a reply only for the current outstanding request within its lifetime. Retry synchronization
-after a connection or service loss. A recent successful reply demonstrates Politburo is reachable. A retained
-default or a live broker connection can never confirm handback by itself. A recovering authority with publication
-paused also withholds successful sync replies. A fresh reply with the same central revision can restore central
-authority if its record matches and is usable. Lower revisions or conflicting records keep fallback in effect
-and surface a diagnostic.
+Freeze the settings, association and status schemas before implementation. Content, settings and associations
+have independent revision streams and acknowledgements. Politburo issues each revision as
+`max(now in Unix milliseconds, last issued + 1)`. Relay settings accepted over MQTT are translated into the existing
+BLE record for each display. Report the held fingerprint, applicable timing source and effective timing values when
+available. Treat configured values as pending until confirmed. [BLE settings](link.md#display-settings)
+
+On reconnect, accept only retained records in the relay's enrolled scope and revision stream. Ignore lower
+revisions and reject conflicting records at the same revision. During an outage, serve the last usable
+central content and settings. Time-based revisions let a database restored from an older snapshot publish above
+what relays accepted. The authenticated HTTPS exchange compares accepted revisions, and Politburo fences a relay
+that is ahead. Credentials may travel on this per-relay, TLS-protected and ACL-scoped connection. Backups stay off
+MQTT.
+
+On every connect, after subscribing, the relay republishes all of its retained status records. The broker keeps
+retained messages in RAM only. Each record carries its observation time, so an unchanged republish is the same
+evidence and does not move a sign's last-seen time.
 
 Report a sign's central progress only when its BLE frame revision and fingerprint match a known central offer.
-A local fallback uses the same BLE flow with separate frame identity. Verify relay ID, target, route and expected
+Verify relay ID, target, route and expected
 revision when ingesting reports. Treat retained status as prior evidence and preserve last known application when
 newer acceptance or storage reports arrive.
 
@@ -57,7 +69,7 @@ All rows are relative to the root. Desired content and settings travel toward th
 | `display/D/reported` | Last applied report | 1 | Yes |
 | `display/D/progress` | Accepted, transferred or failed report | 1 | No |
 | `display/D/telemetry` | Check-in and refresh telemetry | 0 | No |
-| `relay/R/config`, `display/D/config` | Versioned settings, later | 1 | Yes |
+| `relay/R/config`, `display/D/config` | Versioned settings. The pilot uses the relay route. | 1 | Yes |
 | `relay/R/command` | Authorized one-time management, later | 1 | No |
 
 Use JSON for standalone status and telemetry. For standalone `reported` and `progress` use the binary Postcard

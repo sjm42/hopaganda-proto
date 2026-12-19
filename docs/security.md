@@ -8,9 +8,29 @@
   Keep that data separate from credentials that grant administrative, broker or infrastructure access. Managed
   transport still authenticates the publisher and protects the authority to change what signs show.
 - Keep administration on the infrastructure network. A standalone administrator may enable browser login and token authentication. Public status omits credentials, keys and content. Restrict changes, hardware diagnostics, OTA and any secret-bearing export independently of public status.
-- Use HTTPS for [enrollment](enrollment.md), then MQTT over TLS with separate relay credentials. Disable anonymous access and deny unauthorized topics. Enforce role and target checks even on a trusted network. Only explicit standalone development permits plaintext MQTT.
-- Trust on first use (TOFU) accepts a self-signed authority during deliberate first enrollment. Show its fingerprint for optional comparison with an independent source. Pin the verified public key where practical, scoped to the endpoint, then verify every reconnect. Provision broker trust separately through enrollment. A changed pin is an error requiring authorized rotation or re-enrollment. Never silently learn a new identity on failure. TOFU cannot rule out active impersonation on first contact. See [RFC 7435](https://www.rfc-editor.org/rfc/rfc7435.html).
+- Use device HTTPS for [enrollment](enrollment.md), backup uploads and credential/recovery operations. Use MQTT over
+  TLS for managed content, settings and reporting. Require TLS 1.3 and HTTP/1.1 on both HTTPS listeners. Relays
+  negotiate TLS 1.3 with the broker, which also accepts TLS 1.2.
+  Allow both device listeners to be reached from public site
+  networks. Scope separate HTTPS and broker credentials to the approved relay. Disable anonymous broker access.
+  Central administration and archive retrieval use a separate operator HTTPS port with private access by default.
+  Keep broker callbacks private.
+- Use ESP-IDF's mbedTLS with TLS 1.3 for the relay's managed HTTPS and MQTT connections. Qualify both trust
+  configurations and the memory budget on the board. C libraries are acceptable where Rust offers no mature
+  equivalent.
+- Credentials for infrastructure Wi-Fi and admin token hashes may travel over the per-relay MQTT connection, which
+  is TLS-protected, authenticated and limited to that relay's topics. Displays inherit their relay's WPA-Personal
+  profiles, so a sign holds the site's Wi-Fi credentials. [Managed TLS implementation spec](https://github.com/sjm42/hopaganda-relay/blob/master/notes/firmware-design.md#managed-tls-and-psram-implementation-spec)
+- Use trust on first use only during an operator-started HTTPS enrollment. Stage and then commit the self-signed
+  certificate pin. Limit new pending attempts to a short operator-opened window. The relay-generated code is a
+  visual comparison before the despot's explicit approval. First-contact TLS
+  impersonation remains possible unless the operator independently verifies the full device certificate fingerprint.
+  Reject later certificate changes until explicit local re-enrollment. Provision MQTT trust through approved HTTPS
+  enrollment and verify it independently on each connection. [TOFU model](https://www.rfc-editor.org/rfc/rfc7435.html)
 - Bootstrap UTC from configurable local SNTP, optionally on the same VM. A saved timestamp or build date is at most a lower bound. Keep working offline while time is unknown. Check certificate dates once time is available and never globally disable verification. Ordinary SNTP is unauthenticated. A later authenticated time correction is useful.
+- Keep Politburo's revocation journal on its VM outside the main database. Replay it on a database-only restore.
+  A full VM rollback requires the despot to review later revocations before accepting restored credentials.
+  [Politburo recovery](https://github.com/sjm42/hopaganda-politburo/blob/master/docs/deployment.md#local-and-host-recovery)
 - Use authenticated BLE pairing (LE Secure Connections with passkey entry) and bonding plus confirmation and explicit authorization. See the [BLE link](link.md). A trusted relay renders plaintext. No Politburo-to-panel end-to-end encryption is required. Evaluate application protection above BLE separately. A remote bridge may forward opaque traffic between authority and remote relay.
 
 ## Full configuration backup and restore
@@ -25,7 +45,25 @@
 
 Never log infrastructure secrets, dump a complete configuration in a debug formatter or attach a backup to diagnostics. Keep ordinary settings reads write-only for secret fields. If an event contains visitor data, omit or sanitize it in a public or sanitized report. Exclude real records and exports from Git.
 
-Proposed administrator operations are `POST /api/v1/backup` and `POST /api/v1/restore`. Development must support an intentional full round trip even for private keys. Require explicit administrative access over a protected connection or controlled local maintenance path. If production export is enabled, require separate backup/restore authorization and fresh authentication. No access through public status, a content token or network-only recovery. Do not cache responses or place credentials in URLs. Use protected storage for the exported artifact. A backup can impersonate the device.
+Relay administrator operations include `POST /api/v1/backup` and `POST /api/v1/restore`. Development must support
+an intentional full round trip even for private keys. Require explicit administrative access over a protected
+connection or controlled local maintenance path. Reauthenticate for handling a full archive. Public status,
+content grants and network recovery alone do not authorize an export or restore. Avoid caching responses or putting
+credentials in URLs. Use protected storage for the exported artifact. A full backup carries the credentials needed
+to take over that relay's identity.
+
+Relays automatically upload their own full archives over authenticated HTTPS. The trusted Politburo host stores
+the original archives with restricted file permissions and despot-only retrieval. Keep recovery copies under the
+normal infrastructure backup controls. The despot operates the central archive and the relay administrator performs
+the restore locally. A managed relay restored from an old archive must
+reconcile with Politburo's current default before serving it as current. Keep recovery material available even
+when the central host is unavailable. [Archive and recovery design](https://github.com/sjm42/hopaganda-politburo/blob/master/docs/service.md#relay-backup-archive)
+
+Use identity takeover for failed relay hardware. The replacement reuses the archived MQTT and device HTTPS
+credentials and needs no re-enrollment. Keeping the old unit off the network is the operator's responsibility.
+If a relay is stolen, revoke and disconnect it,
+then enroll a replacement under its own device ID with fresh service credentials and new display bonds. The despot
+can assign the replacement the old relay's site and desired content in Politburo.
 
 1. Export a consistent, versioned snapshot with device ID, model, schema, firmware version and integrity information. Include all application-owned configuration and private key material, with a manifest of any unavailable hardware-bound values. Firmware binaries, transient logs and inherent eFuses are outside a configuration backup.
 2. Validate authorization, size, integrity, identity, version and cross-record consistency before changing anything. Use a staged write and recoverable commit. Default to same-device restore. A replacement restore is the deliberate exception: the replacement takes over the backed-up identity, device ID and MAC addresses included, with its associations and bonds, so displays and the broker carry on without enrolling again. It is meant for hardware that replaces a relay taken out of service. Never run two relays with one identity; a factory reset of the replacement returns it to its own identity.

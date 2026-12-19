@@ -100,13 +100,29 @@ In standalone mode every display inherits the relay's default content. The relay
 and offers the relay content revision, at least 1. Revisions are reported, never compared: the relay decides by
 fingerprint, so a changed welcome text at the same revision still reaches the display.
 
+Managed retirement is deferred beyond the pilot. When added, it is a separate capability from ordinary `Removed`:
+keep the pairing usable for blanking, confirm the panel applied the blank frame without its normal overlay, then
+persist retirement and disassociate. The display keeps a blank panel across reboot until deliberate
+re-enrollment. The pilot removes signs with ordinary `Removed`, which shows the enrollment screen.
+[Politburo retirement design](https://github.com/sjm42/hopaganda-politburo/blob/master/docs/service.md#retire-a-sign)
+
 ## Display settings
 
 A display that announces feature 64, settings, takes its settings from its relay. Each field is either **local**,
 set on the display's own page, or **inherited**: from the relay's record when the display holds one, else the
-firmware default in `hopaganda_proto::settings::DisplaySettings::defaults`. A local value always wins. A local value
+firmware default in `hopaganda_proto::settings::DisplaySettings::defaults`. In the current standalone firmware a
+local value wins. A local value
 equal to the one it would inherit is not kept: the display stores it as inherited, both when it saves and when a new
 relay record arrives, so a value typed during deployment still follows the relay later. The Wi-Fi list is one field.
+
+Planned for managed relays: settings flag 4, **managed**, in `Welcome`. A display that receives it drops every
+local value, keeps none while the flag stays set, locks its settings page and reports an empty local-field mask in
+later `Hello` messages. An empty mask with a fingerprint matching the relay's offer is the adoption evidence. The
+relay sends the flag only to displays whose firmware announces support for it; older displays are incompatible with
+managed mode and are updated over BLE first. In managed mode the record's Wi-Fi list is the relay's own
+WPA-Personal profiles, and its hostname is the name Politburo assigned. The green-button visit stays a normal BLE
+check-in. [Decisions](https://github.com/sjm42/hopaganda-politburo/blob/master/docs/decisions.md)
+[Politburo settings design](https://github.com/sjm42/hopaganda-politburo/blob/master/docs/service.md#managed-settings-and-check-in-cadence)
 
 `Hello` ends with the SHA-256 of the relay record the display holds, if any, and a bit set of its local fields, bit
 *n* for record tag *n*. The relay answers with the fingerprint of the record it wants the display to hold, and
