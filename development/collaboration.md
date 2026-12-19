@@ -55,7 +55,7 @@ Inspect status before edits. Preserve others' work. Stage only intentional paths
 
 ### Rendering review
 
-> Follow review-rendering.md. Compare [fixture] with the canonical packing and rendering rules. Check rotations, legibility, colour mapping, QR contents and fingerprints. Report differences and untested assumptions without modifying the checkout.
+> Follow review-rendering.md. Compare [fixture] with the canonical packing and rendering rules. Check orientation, legibility, colour mapping, QR contents and fingerprints. Report differences and untested assumptions without modifying the checkout.
 
 ### Handover
 

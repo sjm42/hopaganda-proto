@@ -77,26 +77,52 @@ pub struct Hello<'a> {
     pub display: DeviceId,
     pub model: &'a str,
     pub firmware: &'a str,
+    /// The ELF SHA-256 in the running image's application descriptor: a new value for every build, whatever its
+    /// version.
+    pub build: Option<[u8; 32]>,
     pub width: u16,
     pub height: u16,
     /// Canonical pixel format ID from the frame contract, 1–3.
     pub format: u8,
     pub features: Features,
+    pub start: Start,
+    pub battery_mv: Option<u16>,
+    /// Where the display's power comes from and whether its battery charges, when the display can tell.
+    pub power: Option<Power>,
+    /// How strongly the display receives the relay on this link, in dBm (−127 to +20), so the relay sees both ends.
+    pub relay_rssi_dbm: Option<i8>,
     /// The verified frame the display holds.
     pub stored: Option<FrameState>,
     /// The frame physically on the panel, after a completed refresh.
     pub applied: Option<FrameState>,
-    pub battery_mv: Option<u16>,
-    pub start: Start,
-    /// How strongly the display receives the relay on this link, in dBm (−127 to +20), so the relay sees both ends.
-    pub relay_rssi_dbm: Option<i8>,
-    /// The ELF SHA-256 in the running image's application descriptor: a new value for every build, whatever its
-    /// version. Displays before this field end their `Hello` without it, which decodes as `None`.
-    pub build: Option<[u8; 32]>,
+}
+
+/// A display's power source and charging state, as its charger reports it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u8)]
+pub enum Power {
+    /// No external power: running on the battery.
+    Battery = 0,
+    /// External power, charging the battery.
+    Charging = 1,
+    /// External power, battery full.
+    Charged = 2,
+    /// External power without charging: no battery, a charger fault or a temperature limit.
+    External = 3,
+}
+
+impl Power {
+    /// External power is present.
+    pub fn external(self) -> bool {
+        self != Power::Battery
+    }
 }
 
 /// Received signal strengths a BLE controller reports; 127 means unavailable.
 pub const RSSI_DBM: core::ops::RangeInclusive<i8> = -127..=20;
+
+/// Valid UTC offsets in minutes: POSIX time zones reach 24 hours either way, real ones −12 to +14 hours.
+pub const UTC_OFFSET_MIN: core::ops::RangeInclusive<i16> = -1440..=1440;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Features(pub u32);
@@ -107,6 +133,9 @@ impl Features {
     pub const BUZZER: u32 = 4;
     pub const LED: u32 = 8;
     pub const PARTIAL_REFRESH: u32 = 16;
+    /// Accepts the relay's UTC offset in `Welcome`. The relay sends it to no other display: older decoders reject
+    /// the extra bytes.
+    pub const LOCAL_TIME: u32 = 32;
 
     pub fn has(self, feature: u32) -> bool {
         self.0 & feature != 0
@@ -140,6 +169,9 @@ pub enum Response<'a> {
         /// The relay's calendar time in milliseconds since the Unix epoch, when its clock is set. A display without
         /// network time may adopt it from its bound relay.
         utc_ms: Option<u64>,
+        /// The relay's local time zone offset from UTC in minutes, at this moment and daylight saving included, for
+        /// displays that announce [`Features::LOCAL_TIME`]. Encoded only when set; see [`UTC_OFFSET_MIN`].
+        utc_offset_min: Option<i16>,
     },
     Rejected(Reject),
     /// Answer to `Sync`: hold this frame. Identical pixels need no transfer, only `Stored`.
@@ -261,25 +293,6 @@ pub fn encode_request(request: &Request<'_>) -> Result<Vec<u8>, Error> {
             emit(&hello.display.0);
             text(hello.model, MAX_MODEL_BYTES, emit)?;
             text(hello.firmware, MAX_FIRMWARE_BYTES, emit)?;
-            varint(hello.width.into(), emit);
-            varint(hello.height.into(), emit);
-            emit(&[hello.format]);
-            varint(hello.features.0.into(), emit);
-            frame(hello.stored, emit)?;
-            frame(hello.applied, emit)?;
-            match hello.battery_mv {
-                None => emit(&[0]),
-                Some(mv) => {
-                    emit(&[1]);
-                    varint(mv.into(), emit);
-                }
-            }
-            emit(&[hello.start as u8]);
-            match hello.relay_rssi_dbm {
-                None => emit(&[0]),
-                Some(dbm) if RSSI_DBM.contains(&dbm) => emit(&[1, dbm as u8]),
-                Some(_) => return Err(Error::InvalidTag),
-            }
             match hello.build {
                 None => emit(&[0]),
                 Some(build) => {
@@ -287,6 +300,29 @@ pub fn encode_request(request: &Request<'_>) -> Result<Vec<u8>, Error> {
                     emit(&build);
                 }
             }
+            varint(hello.width.into(), emit);
+            varint(hello.height.into(), emit);
+            emit(&[hello.format]);
+            varint(hello.features.0.into(), emit);
+            emit(&[hello.start as u8]);
+            match hello.battery_mv {
+                None => emit(&[0]),
+                Some(mv) => {
+                    emit(&[1]);
+                    varint(mv.into(), emit);
+                }
+            }
+            match hello.power {
+                None => emit(&[0]),
+                Some(power) => emit(&[1, power as u8]),
+            }
+            match hello.relay_rssi_dbm {
+                None => emit(&[0]),
+                Some(dbm) if RSSI_DBM.contains(&dbm) => emit(&[1, dbm as u8]),
+                Some(_) => return Err(Error::InvalidTag),
+            }
+            frame(hello.stored, emit)?;
+            frame(hello.applied, emit)?;
         }
         Request::Sync => emit(&[SYNC]),
         Request::Fetch { revision, offset } => {
@@ -316,7 +352,12 @@ pub fn encode_response(response: &Response<'_>) -> Result<Vec<u8>, Error> {
     let emit = &mut |bytes: &[u8]| output.extend_from_slice(bytes);
     emit(&[LINK_VERSION]);
     match response {
-        Response::Welcome { relay, status, utc_ms } => {
+        Response::Welcome {
+            relay,
+            status,
+            utc_ms,
+            utc_offset_min,
+        } => {
             emit(&[WELCOME]);
             emit(&relay.0);
             emit(&[*status as u8]);
@@ -326,6 +367,15 @@ pub fn encode_response(response: &Response<'_>) -> Result<Vec<u8>, Error> {
                     emit(&[1]);
                     varint(*ms, emit);
                 }
+            }
+            // Left out when unset, so a Welcome without it is byte for byte what older displays read.
+            match utc_offset_min {
+                None => {}
+                Some(minutes) if UTC_OFFSET_MIN.contains(minutes) => {
+                    emit(&[1]);
+                    emit(&minutes.to_le_bytes());
+                }
+                Some(_) => return Err(Error::InvalidTag),
             }
         }
         Response::Rejected(reason) => emit(&[REJECTED, *reason as u8]),
@@ -486,15 +536,19 @@ impl<'a> Reader<'a> {
         let display = r.id()?;
         let model = r.text(MAX_MODEL_BYTES)?;
         let firmware = r.text(MAX_FIRMWARE_BYTES)?;
+        let build = if r.present()? {
+            let (build, rest) = r.0.split_first_chunk().ok_or(Error::Truncated)?;
+            r.0 = rest;
+            Some(*build)
+        } else {
+            None
+        };
         let (width, height) = (r.u16()?, r.u16()?);
         let format = r.byte()?;
         if !(1..=3).contains(&format) || width == 0 || height == 0 {
             return Err(Error::InvalidTag);
         }
         let features = Features(r.varint()?.try_into().map_err(|_| Error::InvalidVarint)?);
-        let stored = r.frame()?;
-        let applied = r.frame()?;
-        let battery_mv = if r.present()? { Some(r.u16()?) } else { None };
         let start = match r.byte()? {
             0 => Start::PowerUp,
             1 => Start::Reset,
@@ -503,6 +557,18 @@ impl<'a> Reader<'a> {
             4 => Start::Button,
             5 => Start::Maintenance,
             _ => return Err(Error::InvalidTag),
+        };
+        let battery_mv = if r.present()? { Some(r.u16()?) } else { None };
+        let power = if r.present()? {
+            Some(match r.byte()? {
+                0 => Power::Battery,
+                1 => Power::Charging,
+                2 => Power::Charged,
+                3 => Power::External,
+                _ => return Err(Error::InvalidTag),
+            })
+        } else {
+            None
         };
         let relay_rssi_dbm = if r.present()? {
             let dbm = r.byte()? as i8;
@@ -513,28 +579,23 @@ impl<'a> Reader<'a> {
         } else {
             None
         };
-        // A display before the build field ends here.
-        let build = if !r.0.is_empty() && r.present()? {
-            let (build, rest) = r.0.split_first_chunk().ok_or(Error::Truncated)?;
-            r.0 = rest;
-            Some(*build)
-        } else {
-            None
-        };
+        let stored = r.frame()?;
+        let applied = r.frame()?;
         Ok(Hello {
             display,
             model,
             firmware,
+            build,
             width,
             height,
             format,
             features,
+            start,
+            battery_mv,
+            power,
+            relay_rssi_dbm,
             stored,
             applied,
-            battery_mv,
-            start,
-            relay_rssi_dbm,
-            build,
         })
     }
 }
@@ -552,7 +613,24 @@ pub fn decode_response(bytes: &[u8]) -> Result<Response<'_>, Error> {
                 _ => return Err(Error::InvalidTag),
             };
             let utc_ms = if r.present()? { Some(r.varint()?) } else { None };
-            Response::Welcome { relay, status, utc_ms }
+            // A relay before the offset field, or one without a time zone, ends here.
+            let utc_offset_min = if !r.0.is_empty() && r.present()? {
+                let (bytes, rest) = r.0.split_first_chunk().ok_or(Error::Truncated)?;
+                r.0 = rest;
+                let minutes = i16::from_le_bytes(*bytes);
+                if !UTC_OFFSET_MIN.contains(&minutes) {
+                    return Err(Error::InvalidTag);
+                }
+                Some(minutes)
+            } else {
+                None
+            };
+            Response::Welcome {
+                relay,
+                status,
+                utc_ms,
+                utc_offset_min,
+            }
         }
         REJECTED => Response::Rejected(match r.byte()? {
             0 => Reject::Malformed,

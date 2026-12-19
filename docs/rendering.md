@@ -6,7 +6,7 @@ The [renderer](https://github.com/sjm42/hopaganda-render/blob/master/docs/render
 
 Resolve the effective directive before layout. A render identity includes visible content, template ID and revision, renderer version, pixel format and physical dimensions, orientation, relevant configuration, fonts, palette and optional branding. Invalidate previous results on any change, including firmware updates affecting rendering. A change in transmission time alone never changes a frame.
 
-Render in logical orientation and transform into a **physical-sized** canvas in the relay. A portrait view on an 800 × 480 panel has a 480 × 800 logical layout but still receives 800 × 480 pixels in the ordinary physical order. The sign performs only panel-specific packing and colour translation.
+Render into a **physical-sized** canvas in the relay. Signs are mounted landscape only, so the layout is the panel's own 800 × 480 pixels in the ordinary physical order. The sign performs only panel-specific packing and colour translation.
 
 ### Proposed canonical encoding
 
@@ -35,4 +35,4 @@ Produce a single zlib-wrapped DEFLATE stream of the pixels, with no preset dicti
 
 ## Integration checks
 
-Render the same fixtures on Linux and the S3, compare bytes and hashes, then verify colour bars and all rotations on the panel. Exercise equal pixels at a higher revision, corrupt local data, lost connection near transfer completion, a second directive arriving mid-refresh, and an offline maintenance redraw. Measure compressed size and latency separately from panel refresh time.
+Render the same fixtures on Linux and the S3, compare bytes and hashes, then verify colour bars and orientation on the panel. Exercise equal pixels at a higher revision, corrupt local data, lost connection near transfer completion, a second directive arriving mid-refresh, and an offline maintenance redraw. Measure compressed size and latency separately from panel refresh time.

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `Hello` is reordered into identity (ID, model, firmware, build), panel, features, start reason, power (battery
+  millivolts and a new power state: on battery, charging, charged, external without charging), relay signal and
+  frames. Every field is required. Incompatible with displays and relays before this change.
+- `Welcome` can end with the relay's UTC offset in minutes, for displays that announce the new feature bit 32, local
+  time. Without it every message is byte for byte as before.
+
 ## 1.0.0 (2026-12-19)
 
 The first release of the standalone system: relay, displays and no central service. Developed as 0.2.0.

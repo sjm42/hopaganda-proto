@@ -1,8 +1,9 @@
 # Display firmware through the relay
 
-**Design and first implementation, 2026-12-18. Not yet tried on hardware.** Displays update their firmware from their
-bound relay over the BLE link, without anyone visiting the sign. The maintenance HTTP update stays as the service
-path. The wire messages and package format are in [link v1](../docs/link.md#display-firmware).
+**Design 2026-12-18, released in 1.0.0 and tried on hardware since; see the results below.** Displays update their
+firmware from their bound relay over the BLE link, without anyone visiting the sign. The maintenance HTTP update
+stays as the service path. The wire messages and package format are in
+[link v1](../docs/link.md#display-firmware).
 
 ## Starting point
 
@@ -33,12 +34,15 @@ path. The wire messages and package format are in [link v1](../docs/link.md#disp
 3. Soon after Wi-Fi is up, and whenever the URL changes or *Fetch again* is pressed, the relay downloads the package
    (at most 8 MiB) into PSRAM. It checks the header, the project `hopaganda-display`, the length and computes the
    package SHA-256. A failed fetch is retried every ten minutes. The console and the Displays tab say what it holds.
+   A new URL or *Fetch again* drops the held package first, so PSRAM never holds two, and running transfers are cut
+   at their next chunk. Until the new package is in, nothing is offered; a failed fetch leaves none until a retry
+   succeeds. The relay does not poll the URL: after replacing the file, press *Fetch again*.
 4. A display that checked in and received no new frame asks `Firmware`. With the switch on, a matching model and a
    newer version, the relay offers version, length and digest. A display that reported its build in `Hello` also gets
    the package's build and the force flag (tag 7). With *Force* ticked as well, any display of the model whose build
    differs gets the offer.
-5. The display decides. Newer, or forced with a build other than its own, and not refused before: it asks for a 7.5–15 ms connection interval, the 2M PHY and
-   long data packets, then fetches the package chunk by chunk.
+5. The display decides. Newer, or forced with a build other than its own, and not refused before: it asks for a
+   7.5–15 ms connection interval, the 2M PHY and long data packets, then fetches the package chunk by chunk.
 6. Each completed zlib block is inflated to exactly its size and written to the update slot. The first block must
    carry the ESP-IDF application descriptor of `hopaganda-display` with the offered version and, when offered, build.
 7. With every byte received, the package SHA-256 must match the offer and the image SHA-256 must match the header.
@@ -50,7 +54,9 @@ path. The wire messages and package format are in [link v1](../docs/link.md#disp
 9. The next `Hello` carries the new version and build. The relay marks the display updated and offers it nothing
    more.
 
-A transfer cut by distance, a relay restart or a display timeout starts over at a later check-in. The relay console
+When the link drops mid-transfer, the display reconnects in the same wake, greets the relay and resumes at the
+next missing chunk, up to three times; the relay's 30 s slot still holds for it. A transfer that cannot resume, or
+was cut by a relay restart or a display timeout, starts over at a later check-in. The relay console
 logs the offer, progress every 10 % with the rate, and how the transfer ended; the Displays tab shows a progress bar
 per display.
 
@@ -64,6 +70,30 @@ block when it fetches it. Consoles and pages show the first eight hex digits, as
 offer stops, and a forced image that fails its trial is refused like any other. Leave it off in normal use: with it
 on, a display that rolled back to an older build gets offered the package again at every check-in, and declines it.
 
+## Integrity
+
+Nothing is written to flash before the first block passes its checks, and nothing is activated before all of them
+pass. A failure anywhere ends the transfer, discards the partial image and leaves the running firmware in place.
+
+| Check | Where | Catches |
+|---|---|---|
+| Project name `hopaganda-display` | `hopg-cli pack-firmware`, and the relay's header check | A relay image packed or fetched as display firmware |
+| Package length against the header | Relay, on fetch | A truncated or padded download |
+| BLE link encryption with message integrity | Both radios | Corrupted or injected packets on the air |
+| Package digest in every `FirmwareFetch` | Relay, per chunk | Chunks of a package that changed mid-transfer (`Rejected(Stale)`) |
+| zlib checksum and exact size per 64 KiB block | Display, per block | A corrupt or misplaced block |
+| Application descriptor in the first block: project, the offered version and, when offered, build | Display, before the first flash write | The wrong program, version or build |
+| Package SHA-256 against the offer | Display, after the last chunk | Any difference from the bytes the relay hashed |
+| Image SHA-256 against the package header | Display, after the last block | Any difference from the image the packer hashed |
+| ESP-IDF image verification | Display, when the update finishes | An image the bootloader would not start |
+| Trial boot: a relay check-in with a working panel within three tries | Display, after the restart | An image that starts but does not work; it rolls back and that package is refused from then on |
+
+The digest is the package's identity: a chunk request naming any digest but the held package's is refused as stale.
+*Fetch again* drops the held package before downloading, so it cuts running transfers even when the file turns out
+unchanged; the displays start over at a later check-in. The
+plain HTTP update in maintenance checks the descriptor before writing and ESP-IDF's verification at the end; the
+relay's own HTTP update does the same with project `hopaganda-relay`.
+
 ## Risks and limits
 
 - **Authenticity.** A display accepts firmware from its bound relay over the encrypted, passkey-bonded link, and
@@ -73,12 +103,15 @@ on, a display that rolled back to an older build gets offered the package again 
 - **Speed.** Measured once at close range (2026-12-18, relay at −29 dBm): a 1.33 MB package in 213 s, 6.3 kB/s
   steady from the first 10 %, about three times the 2 kB/s of frames. A bulk mode (notifications on a second
   characteristic, acknowledgements per block) is still the next step if signs at a distance need it, and resume across
-  visits after that.
-- **Power.** Battery displays update like USB displays for now; a battery threshold waits for battery measurement.
+  wakes after that.
+- **Power.** On battery a display does not ask for firmware below 3.70 V at rest, about 45 %: a transfer keeps the
+  radio busy for minutes and a weak cell sags. External power, or no reading, does not hold it back.
 - **Settings rollback.** A rollback after an update returns to older firmware that reads the same settings. Fields
   added by the new version are refused by older firmware, so a release that adds settings fields needs care.
-- **One at a time.** The relay serves one BLE link at a time, so a rollout spreads across the displays' check-in
-  schedules.
+- **One at a time.** The relay hands firmware to one display at a time. Another display asking meanwhile hears that
+  nothing is on offer and asks again at its next check-in, so a rollout spreads across the check-in schedules. The
+  slot frees at the last chunk, or 30 s after the last fetch of a stalled transfer, which then cannot resume beside
+  a newer one (`Busy`).
 
 ## Hardware results
 
@@ -86,6 +119,14 @@ on, a display that rolled back to an older build gets offered the package again 
 build to 1.0.0 moved 1,329,535 bytes in 2,770 chunks in 212.5 s (6.3 kB/s). Four seconds after the transfer the
 display checked in running the new build (start `reset`), confirmed the image and fetched the current frame. Later
 check-ins showed the new build, and the relay offered nothing more.
+
+2026-12-19, one relay and two E1002s. A new package arriving mid-transfer cut the running transfer at 10 % (`stale:
+package changed`, now `package replaced or refetched`); the display started the new package from zero at its next visit.
+Two transfers then ran side by side, at 6.1–6.3 kB/s and 3.3 kB/s. At 70 % of the faster one the relay's BLE controller
+asserted in ROM (`BLE assert rwble.c 513`, in the controller interrupt) and the interrupt watchdog restarted the relay.
+Hence one transfer at a time. Alone, the second display still ran at 3.4 kB/s with the stronger signal (−45 dBm, against
+6.1 kB/s at −60 dBm for the first); both were on the same Wi-Fi network, so the cause is open. The next transfer to the
+first display was cut at 26 % by a lost link, which led to resuming within the wake.
 
 ## Hardware checks still open
 

@@ -3,7 +3,7 @@
 use hopaganda_proto::{
     DeviceId, Error,
     link::{
-        Features, FirmwareOffer, FrameOffer, FrameState, Hello, LINK_VERSION, MAX_CHUNK_BYTES, Reject, Request,
+        Features, FirmwareOffer, FrameOffer, FrameState, Hello, LINK_VERSION, MAX_CHUNK_BYTES, Power, Reject, Request,
         Response, Start, Status, advertisement, decode_request, decode_response, encode_request, encode_response,
         parse_advertisement,
     },
@@ -23,32 +23,44 @@ fn minimal() -> Hello<'static> {
         display: DISPLAY,
         model: "E1002",
         firmware: "0.1.0",
+        build: None,
         width: 800,
         height: 480,
         format: 3,
         features: Features(0x0f),
+        start: Start::Timer,
+        battery_mv: None,
+        power: None,
+        relay_rssi_dbm: None,
         stored: None,
         applied: None,
-        battery_mv: None,
-        start: Start::Timer,
-        relay_rssi_dbm: None,
-        build: None,
     }
 }
 
-const MINIMAL: &str = "01 00 aa bb cc dd ee ff 05 45 31 30 30 32 05 30 2e 31 2e 30 a0 06 e0 03 03 0f 00 00 00 03 00 00";
-/// The same greeting from a display before the build field: one byte shorter.
-const WITHOUT_BUILD: &str =
-    "01 00 aa bb cc dd ee ff 05 45 31 30 30 32 05 30 2e 31 2e 30 a0 06 e0 03 03 0f 00 00 00 03 00";
+/// Identity (ID, model, firmware, build), panel (800 = a0 06, 480 = e0 03, format 3), features, start (3, timer), then
+/// battery, power, relay signal, stored and applied frame, each absent.
+const MINIMAL: &str =
+    "01 00 aa bb cc dd ee ff 05 45 31 30 30 32 05 30 2e 31 2e 30 00 a0 06 e0 03 03 0f 03 00 00 00 00 00";
+/// Byte positions in [`MINIMAL`].
+const FORMAT_AT: usize = 25;
+const START_AT: usize = 27;
+const BATTERY_AT: usize = 28;
+const POWER_AT: usize = 29;
+const RSSI_AT: usize = 30;
+const STORED_AT: usize = 31;
 
 fn full_bytes() -> Vec<u8> {
     let fingerprint = ["11"; 32].join(" ");
     hex(&format!(
-        "01 00 aa bb cc dd ee ff 05 45 31 30 30 32 05 30 2e 31 2e 30 a0 06 e0 03 03 0f \
-         01 04 {fingerprint} 01 04 {fingerprint} 01 f4 1c 04 01 c3 01 {}",
+        "01 00 aa bb cc dd ee ff 05 45 31 30 30 32 05 30 2e 31 2e 30 01 {} a0 06 e0 03 03 0f \
+         04 01 f4 1c 01 01 01 c3 01 04 {fingerprint} 01 04 {fingerprint}",
         ["5a"; 32].join(" ")
     ))
 }
+
+/// In [`full_bytes`]: the power state after its flag, and the stored frame's revision.
+const FULL_POWER_AT: usize = 64;
+const FULL_REVISION_AT: usize = 68;
 
 fn full() -> Hello<'static> {
     let state = FrameState {
@@ -56,12 +68,13 @@ fn full() -> Hello<'static> {
         fingerprint: [0x11; 32],
     };
     Hello {
+        build: Some([0x5a; 32]),
+        start: Start::Button,
+        battery_mv: Some(3700),
+        power: Some(Power::Charging),
+        relay_rssi_dbm: Some(-61),
         stored: Some(state),
         applied: Some(state),
-        battery_mv: Some(3700),
-        start: Start::Button,
-        relay_rssi_dbm: Some(-61),
-        build: Some([0x5a; 32]),
         ..minimal()
     }
 }
@@ -72,29 +85,40 @@ fn hello_vectors_round_trip() {
         assert_eq!(decode_request(&bytes), Ok(Request::Hello(hello)));
         assert_eq!(encode_request(&Request::Hello(hello)).unwrap(), bytes);
     }
-    // Displays before the build field are still understood.
-    assert_eq!(decode_request(&hex(WITHOUT_BUILD)), Ok(Request::Hello(minimal())));
-    // A present build must be whole.
-    let mut cut = full_bytes();
-    cut.pop();
-    assert_eq!(decode_request(&cut), Err(Error::Truncated));
-    let mut odd = hex(MINIMAL);
-    *odd.last_mut().unwrap() = 2;
-    assert_eq!(decode_request(&odd), Err(Error::InvalidTag));
+    assert_eq!(full_bytes().len(), 135);
+    // Each power state is one byte after the present flag: battery, charging, charged, external without charging.
+    for (byte, power) in [
+        (0, Power::Battery),
+        (1, Power::Charging),
+        (2, Power::Charged),
+        (3, Power::External),
+    ] {
+        let mut bytes = full_bytes();
+        bytes[FULL_POWER_AT] = byte;
+        let hello = Hello {
+            power: Some(power),
+            ..full()
+        };
+        assert_eq!(decode_request(&bytes), Ok(Request::Hello(hello)));
+        assert_eq!(encode_request(&Request::Hello(hello)).unwrap(), bytes);
+    }
+    let mut unknown = full_bytes();
+    unknown[FULL_POWER_AT] = 4;
+    assert_eq!(decode_request(&unknown), Err(Error::InvalidTag));
 }
 
 #[test]
 fn relay_signal_is_bounded() {
     // 127 is the controller's "unavailable"; +21 dBm is beyond any BLE receiver.
-    for byte in ["7f", "15"] {
-        let mut bytes = hex(WITHOUT_BUILD);
-        bytes.pop();
-        bytes.extend(hex(&format!("01 {byte}")));
-        assert_eq!(decode_request(&bytes), Err(Error::InvalidTag));
+    let signal = |byte: u8| {
+        let mut bytes = hex(MINIMAL);
+        bytes.splice(RSSI_AT..=RSSI_AT, [1, byte]);
+        bytes
+    };
+    for byte in [0x7f, 0x15] {
+        assert_eq!(decode_request(&signal(byte)), Err(Error::InvalidTag));
     }
-    let mut bytes = hex(WITHOUT_BUILD);
-    bytes.pop();
-    bytes.extend(hex("01 81"));
+    let bytes = signal(0x81);
     let Ok(Request::Hello(hello)) = decode_request(&bytes) else {
         panic!("-127 dBm is valid")
     };
@@ -117,6 +141,7 @@ fn response_vectors_round_trip() {
                 relay: RELAY,
                 status: Status::Enrolled,
                 utc_ms: None,
+                utc_offset_min: None,
             },
         ),
         (
@@ -125,6 +150,27 @@ fn response_vectors_round_trip() {
                 relay: RELAY,
                 status: Status::Known,
                 utc_ms: Some(1_765_000_000_123),
+                utc_offset_min: None,
+            },
+        ),
+        (
+            // UTC+2 hours: 120 = 0x0078, little-endian.
+            "01 00 00 11 22 33 44 55 01 01 fb e4 ca 91 af 33 01 78 00",
+            Response::Welcome {
+                relay: RELAY,
+                status: Status::Known,
+                utc_ms: Some(1_765_000_000_123),
+                utc_offset_min: Some(120),
+            },
+        ),
+        (
+            // UTC−5 hours with the relay clock unset: −300 = 0xfed4.
+            "01 00 00 11 22 33 44 55 01 00 01 d4 fe",
+            Response::Welcome {
+                relay: RELAY,
+                status: Status::Known,
+                utc_ms: None,
+                utc_offset_min: Some(-300),
             },
         ),
         (
@@ -133,6 +179,7 @@ fn response_vectors_round_trip() {
                 relay: RELAY,
                 status: Status::Removed,
                 utc_ms: None,
+                utc_offset_min: None,
             },
         ),
         ("01 01 02", Response::Rejected(Reject::Unknown)),
@@ -145,10 +192,35 @@ fn response_vectors_round_trip() {
 }
 
 #[test]
+fn malformed_welcome_offsets_are_rejected() {
+    let welcome = |tail: &str| {
+        let bytes = hex(&format!("01 00 00 11 22 33 44 55 01 00 {tail}"));
+        match decode_response(&bytes)? {
+            Response::Welcome { utc_offset_min, .. } => Ok(utc_offset_min),
+            other => panic!("not a Welcome: {other:?}"),
+        }
+    };
+    // 1441 minutes = 0x05a1 is past 24 hours.
+    assert_eq!(welcome("01 a1 05"), Err(Error::InvalidTag));
+    assert_eq!(welcome("01 78"), Err(Error::Truncated));
+    assert_eq!(welcome("02 78 00"), Err(Error::InvalidTag));
+    assert_eq!(welcome("01 78 00 00"), Err(Error::TrailingBytes));
+    // An explicit absent flag decodes like the shorter Welcome.
+    assert_eq!(welcome("00"), Ok(None));
+    let out_of_range = Response::Welcome {
+        relay: RELAY,
+        status: Status::Known,
+        utc_ms: None,
+        utc_offset_min: Some(1441),
+    };
+    assert_eq!(encode_response(&out_of_range), Err(Error::InvalidTag));
+}
+
+#[test]
 fn malformed_hellos_are_rejected() {
     let good = hex(MINIMAL);
-    // Every prefix shorter than the greeting without a build is truncated.
-    for end in 0..good.len() - 1 {
+    // Every field is required: every shorter prefix fails.
+    for end in 0..good.len() {
         assert!(decode_request(&good[..end]).is_err(), "prefix {end}");
     }
     let mut trailing = good.clone();
@@ -167,15 +239,16 @@ fn malformed_hellos_are_rejected() {
     // Invalid UTF-8 in the model.
     assert_eq!(with(9, 0xff), Err(Error::InvalidUtf8));
     // Format 4 does not exist.
-    assert_eq!(with(24, 4), Err(Error::InvalidTag));
-    // Start reason 6 does not exist; option tag 2 is invalid.
-    assert_eq!(with(29, 6), Err(Error::InvalidTag));
-    assert_eq!(with(31, 2), Err(Error::InvalidTag));
-    assert_eq!(with(26, 2), Err(Error::InvalidTag));
+    assert_eq!(with(FORMAT_AT, 4), Err(Error::InvalidTag));
+    // Start reason 6 does not exist; option tag 2 is invalid in every option.
+    assert_eq!(with(START_AT, 6), Err(Error::InvalidTag));
+    for at in [20, BATTERY_AT, POWER_AT, RSSI_AT, STORED_AT, STORED_AT + 1] {
+        assert_eq!(with(at, 2), Err(Error::InvalidTag), "option at {at}");
+    }
 
     // A zero frame revision is invalid in both directions.
     let mut zero = full_bytes();
-    zero[27] = 0;
+    zero[FULL_REVISION_AT] = 0;
     assert_eq!(decode_request(&zero), Err(Error::ZeroRevision));
     let mut hello = full();
     hello.stored = Some(FrameState {
@@ -433,8 +506,8 @@ fn firmware_limits() {
 #[test]
 fn maintenance_start() {
     let mut bytes = hex(MINIMAL);
-    // The start byte is the third to last; 05 is a maintenance check-in, 06 is unassigned.
-    let at = bytes.len() - 3;
+    // 05 is a maintenance check-in, 06 is unassigned.
+    let at = START_AT;
     bytes[at] = 5;
     let Ok(Request::Hello(hello)) = decode_request(&bytes) else {
         panic!("maintenance Hello")

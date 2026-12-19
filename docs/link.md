@@ -67,6 +67,11 @@ own network time adopts it from its bound relay only, after `Known` or `Enrolled
 off by two seconds or more. The value is taken as the relay answers, so it runs behind by the read latency, typically
 well under a second.
 
+For a display that announces feature 32, local time, a relay with a time zone also sends its current offset from UTC
+in minutes, daylight saving included. The display uses it to show local times, such as when its content last
+changed. The offset is left out for other displays, whose decoders reject the extra bytes, and when the relay has no
+time zone.
+
 ## Frame transfer
 
 After `Welcome { Known }` the display sends `Sync`. The relay compares the frame it wants this display to hold with the
@@ -144,7 +149,7 @@ the value, strings as a byte count then UTF-8. Every message starts with the lin
 
 | Request tag | Name | Fields in order |
 |---|---|---|
-| 0 | Hello | display ID (6 bytes), model (string ≤ 16), firmware (string ≤ 32), width (u16), height (u16), format (byte, 1–3), features (u32 bit set), stored frame (option), applied frame (option), battery millivolts (option u16), start reason (byte), relay signal (option i8 dBm, −127 to +20), build (option, 32 bytes) |
+| 0 | Hello | identity: display ID (6 bytes), model (string ≤ 16), firmware (string ≤ 32), build (option, 32 bytes); panel: width (u16), height (u16), format (byte, 1–3); features (u32 bit set); start reason (byte); power: battery millivolts (option u16), power state (option byte); relay signal (option i8 dBm, −127 to +20); stored frame (option), applied frame (option) |
 | 1 | Sync | none |
 | 2 | Fetch | revision (positive u64), offset (u32) |
 | 3 | Stored | frame state |
@@ -152,16 +157,18 @@ the value, strings as a byte count then UTF-8. Every message starts with the lin
 | 5 | FirmwareFetch | package digest (32 bytes), offset (u32) |
 
 A frame state is a revision (positive u64) followed by the 32-byte SHA-256 fingerprint from the
-[frame contract](rendering.md). Features: 1 battery, 2 buttons, 4 buzzer, 8 LED, 16 partial refresh. Start reasons:
+[frame contract](rendering.md). Features: 1 battery, 2 buttons, 4 buzzer, 8 LED, 16 partial refresh, 32 local time
+(accepts the UTC offset in `Welcome`). Start reasons:
 0 power-up, 1 reset, 2 abnormal reset, 3 timer, 4 button, 5 maintenance (a check-in while the display's maintenance
 mode runs). The relay signal is the RSSI the display measured on this
 connection before sending `Hello`, a single two's-complement byte; the relay adds its own reading of the display, so
-both directions of the link are known. The build is the running image's ELF SHA-256. A `Hello` that ends after the
-relay signal comes from a display before the build field and decodes as no build; encoders always write the option.
+both directions of the link are known. The build is the running image's ELF SHA-256. Power states, from the display's
+charger: 0 on battery, 1 charging, 2 charged (external power, battery full), 3 external power without charging (no
+battery, a fault or a temperature limit). Every field is required; options are written as absent, never left out.
 
 | Response tag | Name | Fields in order |
 |---|---|---|
-| 0 | Welcome | relay ID (6 bytes), status (0 enrolled, 1 known, 2 removed), relay time (option u64 ms since the Unix epoch) |
+| 0 | Welcome | relay ID (6 bytes), status (0 enrolled, 1 known, 2 removed), relay time (option u64 ms since the Unix epoch), UTC offset (option i16 little-endian minutes, −1440 to 1440; only when set, and only to displays with feature 32) |
 | 1 | Rejected | reason (0 malformed, 1 unsupported, 2 unknown display, 3 busy, 4 stale offer) |
 | 2 | Offer | frame state, format (byte, 1–3), width (u16), height (u16), stream bytes (u32, 1–262144) |
 | 3 | Current | none |
@@ -189,12 +196,13 @@ Display `aabbccddeeff`, relay `001122334455`.
 
 | Meaning | Hex bytes |
 |---|---|
-| Hello: E1002, firmware 0.1.0, 800 × 480, six-colour, features 0x0f, no frames, timer, no build | `01 00 aa bb cc dd ee ff 05 45 31 30 30 32 05 30 2e 31 2e 30 a0 06 e0 03 03 0f 00 00 00 03 00 00` |
-| The same from a display before the build field (decodes as no build) | `… 03 0f 00 00 00 03 00` |
-| Same with stored and applied revision 4, fingerprint 32 × `11`, 3700 mV, button, relay at −61 dBm, build 32 × `5a` | `… 03 0f 01 04 11…11 01 04 11…11 01 f4 1c 04 01 c3 01 5a…5a` |
+| Hello: E1002, firmware 0.1.0, no build, 800 × 480, six-colour, features 0x0f, timer, nothing else known | `01 00 aa bb cc dd ee ff 05 45 31 30 30 32 05 30 2e 31 2e 30 00 a0 06 e0 03 03 0f 03 00 00 00 00 00` |
+| Same with build 32 × `5a`, button, 3700 mV, charging, relay at −61 dBm, stored and applied revision 4, fingerprint 32 × `11` | `… 30 2e 31 2e 30 01 5a…5a a0 06 e0 03 03 0f 04 01 f4 1c 01 01 01 c3 01 04 11…11 01 04 11…11` |
 | Welcome, enrolled, relay clock unset | `01 00 00 11 22 33 44 55 00 00` |
 | Welcome, known, relay time 1765000000123 ms | `01 00 00 11 22 33 44 55 01 01 fb e4 ca 91 af 33` |
 | Welcome, removed, relay clock unset | `01 00 00 11 22 33 44 55 02 00` |
+| Welcome, known, relay time 1765000000123 ms, UTC+2 h (120 minutes) | `01 00 00 11 22 33 44 55 01 01 fb e4 ca 91 af 33 01 78 00` |
+| Welcome, known, relay clock unset, UTC−5 h (−300 minutes) | `01 00 00 11 22 33 44 55 01 00 01 d4 fe` |
 | Rejected, unknown display | `01 01 02` |
 | Sync | `01 01` |
 | Fetch revision 4 from offset 480 | `01 02 04 e0 03` |
