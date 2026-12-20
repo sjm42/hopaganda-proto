@@ -15,6 +15,9 @@ use crate::{
     wire::{Reader, varint},
 };
 
+mod time_zone;
+pub use time_zone::valid_time_zone;
+
 pub const MAX_PROFILES: usize = 3;
 pub const MAX_SSID_BYTES: usize = 32;
 /// WPA2 Personal passphrases.
@@ -304,6 +307,16 @@ impl DisplaySettings {
         }
         for_each_field!(one);
         out
+    }
+
+    /// Fill absent fields with the device defaults. Explicit values, including an empty Wi-Fi list, stay as given.
+    pub fn completed(&self) -> Self {
+        self.or(&Self::defaults())
+    }
+
+    /// Complete the defaults and encode the exact BLE record, enforcing the link size and field limits.
+    pub fn encode_completed(&self) -> Result<Vec<u8>, Error> {
+        self.completed().encode()
     }
 
     /// Check every given field against its limits.

@@ -10,7 +10,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de::DeserializeOwn
 
 use crate::{
     DeviceId, Error,
-    settings::{DisplaySettings, Profile, TokenHash, valid_hostname},
+    settings::{DisplaySettings, Profile, TokenHash, valid_hostname, valid_time_zone},
 };
 
 /// The payload version, `v` in every MQTT payload.
@@ -43,7 +43,6 @@ pub const MAX_RELAY_IMAGE_BYTES: u32 = 6 * 1024 * 1024;
 
 const MAX_TEXT: usize = 127;
 const MAX_CA_BYTES: usize = 8192;
-const MAX_TIME_ZONE: usize = 64;
 const MAX_MODEL: usize = 16;
 const MAX_FIRMWARE: usize = 32;
 const MAX_CAPABILITIES: usize = 8;
@@ -275,6 +274,7 @@ impl Validate for WifiProfile {
                 && self.password.len() <= MAX_TEXT
                 && !self.password.contains('\0')
                 && self.ca.len() <= MAX_CA_BYTES
+                && !self.ca.contains('\0')
                 && auth
                 && network,
         )
@@ -294,10 +294,6 @@ fn profiles_valid(profiles: &[WifiProfile]) -> Result<(), Error> {
 /// A DNS name or address, as the relay accepts for its NTP server.
 fn host(s: &str) -> bool {
     !s.is_empty() && s.len() <= MAX_TEXT && s.bytes().all(|c| c.is_ascii_alphanumeric() || b".-:".contains(&c))
-}
-
-fn time_zone_valid(tz: &str) -> bool {
-    tz.len() <= MAX_TIME_ZONE && tz.bytes().all(|b| b.is_ascii_graphic())
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -347,7 +343,7 @@ impl Validate for Import {
                     .all(|d| valid_hostname(&d.name) && label(&d.model, MAX_MODEL) && label(&d.firmware, MAX_FIRMWARE))
                 && self.admin_token.as_ref().is_none_or(TokenHash::valid)
                 && self.display_admin_token.as_ref().is_none_or(TokenHash::valid)
-                && time_zone_valid(&self.time_zone)
+                && valid_time_zone(&self.time_zone)
                 && valid_hostname(&self.hostname)
                 && (self.ntp.is_empty() || host(&self.ntp))
                 && self.oled_timeout_s.is_none_or(|t| t <= MAX_OLED_TIMEOUT_S),
@@ -607,7 +603,7 @@ pub struct RelaySettings {
 impl Validate for RelaySettings {
     fn validate(&self) -> Result<(), Error> {
         check(
-            time_zone_valid(&self.time_zone)
+            valid_time_zone(&self.time_zone)
                 && valid_hostname(&self.hostname)
                 && (self.ntp.is_empty() || host(&self.ntp))
                 && self.oled_timeout_s <= MAX_OLED_TIMEOUT_S
@@ -658,7 +654,7 @@ impl Validate for RelayConfig {
         self.display_defaults.validate()?;
         // Every display's record must fit the BLE link, whatever its name.
         self.display_record("x".repeat(crate::settings::MAX_HOSTNAME_BYTES).as_str())
-            .encode()
+            .encode_completed()
             .map(|_| ())
     }
 }

@@ -132,6 +132,35 @@ fn malformed_records_are_rejected() {
 }
 
 #[test]
+fn completed_display_settings_keep_explicit_values_and_enforce_link_limits() {
+    let record = DisplaySettings {
+        hostname: Some("fixture_sign.example".into()),
+        checkin_usb_s: Some(30),
+        status_line: Some(false),
+        ..Default::default()
+    };
+    let bytes = record.encode_completed().unwrap();
+    assert!(bytes.len() <= MAX_SETTINGS_BYTES);
+    let complete = DisplaySettings::decode(&bytes).unwrap();
+    assert_eq!(complete, record.completed());
+    assert_eq!(complete.hostname.as_deref(), Some("fixture_sign.example"));
+    assert_eq!(complete.checkin_usb_s, Some(30));
+    assert_eq!(
+        complete.checkin_battery_s,
+        DisplaySettings::defaults().checkin_battery_s
+    );
+    assert_eq!(complete.status_line, Some(false));
+    assert_eq!(
+        DisplaySettings {
+            checkin_usb_s: Some(0),
+            ..record
+        }
+        .encode_completed(),
+        Err(Error::InvalidSetting)
+    );
+}
+
+#[test]
 fn hostname_labels_round_trip_within_the_byte_limit() {
     use hopaganda_proto::settings::{MAX_HOSTNAME_BYTES, valid_hostname};
 

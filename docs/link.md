@@ -177,7 +177,8 @@ the name a domain name. Underscores are outside DNS hostname syntax, and some DH
 Defaults: no networks, battery 1800 s, USB 60 s, jitter 120 s, minimum redraw 1800 s, hour 3, status line on, idle
 900 s, stay awake off, sounds on, power mode auto. A relay sends every field but the hostname, which comes from the
 display's name there, and the admin token, which it sends only when set. The fingerprint is the SHA-256 of the record
-bytes as sent.
+bytes as sent. For a managed offer, `DisplaySettings::encode_completed` fills missing settings from device defaults
+and checks the resulting BLE record before publishing or offering it.
 
 ## Display firmware
 

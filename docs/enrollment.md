@@ -73,6 +73,9 @@ Imported relay hostnames and display names follow the [settings hostname rule](l
 names submitted with new display pairings. Empty names use the device default. A dot makes the name a domain
 name. Underscores are outside DNS hostname syntax, and some DHCP servers ignore names containing them.
 
+Enrollment imports use the same POSIX TZ grammar and Wi-Fi CA text rules as
+[managed relay settings](mqtt.md#relay-settings-and-display-records).
+
 **Restore.** An archive restores the mode and credentials it contains. A restored managed relay starts Managed
 offline and makes the revision check before it acts on retained payloads. Restoring a standalone archive returns
 the relay to standalone: local administrators with the admin token and physical access are trusted, and the despot

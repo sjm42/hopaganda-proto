@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Share the relay POSIX time-zone validator and refuse NUL bytes in managed Wi-Fi CA text. Invalid time zones and
+  CA text that older protocol builds accepted are now refused during import and config validation.
+- Validate the size of completed display settings on BLE, including inherited defaults. A sparse config whose
+  completed record is too large is refused. Existing wire vectors retain their format.
+
 - Allow single interior dots and underscores in relay hostnames and display names. Displays and relays built
   against the old rule refuse records that use these characters.
 - Draft managed-mode contracts, additive only: `hopaganda_proto::managed` (feature `json`) types and validation for

@@ -70,7 +70,8 @@ before assigning names with dots or underscores.
 `relay_settings` holds what Politburo owns on the relay: the time zone (POSIX TZ, empty for UTC), hostname and NTP
 server (empty for the relay's defaults), OLED timeout, heartbeat and telemetry intervals, one to three infrastructure
 Wi-Fi profiles, the relay admin token hash, the display firmware package to offer and the relay image to run. The first
-network join, the device URL and diagnostics stay local.
+network join, the device URL and diagnostics stay local. Time zones use the shared POSIX grammar, including the relay's daylight-saving rules. A zoneinfo
+name such as `Europe/Helsinki` is refused. Empty selects UTC. Wi-Fi CA text cannot contain NUL bytes.
 
 Politburo's Wi-Fi changes are staged: the relay keeps its last working set, reverts when the broker cannot be reached
 with the new one within 10 minutes, and reports `"wifi":"reverted"`. A local emergency repair through the recovery AP
@@ -87,7 +88,8 @@ progress shows as its firmware version in `relay/R/display/D/status`.
 `display_defaults` is a display settings record without `profiles` or `hostname`. The record a display should hold
 is the defaults plus the relay's WPA-Personal profiles, in order, and its approved name as hostname
 (`RelayConfig::display_record`). Enterprise profiles are left out because displays support WPA-Personal only. Every
-such record must fit the BLE link; the relay refuses a config whose records would not.
+such record must fit the BLE link after filling absent fields with display defaults. `DisplaySettings::encode_completed`
+checks the exact completed record, and config validation checks it with a maximum-length name.
 [BLE settings](link.md#display-settings)
 
 ### Availability

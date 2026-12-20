@@ -118,6 +118,47 @@ fn display_records_inherit_personal_wifi() {
 }
 
 #[test]
+fn import_and_policy_reject_values_the_relay_cannot_apply() {
+    let helsinki = "EET-2EEST,M3.5.0/3,M10.5.0/4";
+    for zone in [
+        "",
+        "UTC0",
+        "<+0545>-5:45",
+        "EST5EDT,J60/1,300/3",
+        "AEST-10AEDT,M10.1.0,M4.1.0/3",
+    ] {
+        round_trip::<RelayConfig>(&CONFIG.replace(helsinki, zone));
+        let enrollment: EnrollmentRequest = managed::decode(ENROLLMENT.replace(helsinki, zone).as_bytes()).unwrap();
+        assert_eq!(enrollment.import.time_zone, zone);
+    }
+    for zone in [
+        "Europe/Helsinki",
+        "EET",
+        "EST5EDT,M3.2.0",
+        "EST5EDT,M13.2.0,M11.1.0",
+        "UTC2:60",
+    ] {
+        assert_eq!(
+            refused::<RelayConfig>(&CONFIG.replace(helsinki, zone)),
+            Error::InvalidSetting
+        );
+        assert_eq!(
+            refused::<EnrollmentRequest>(&ENROLLMENT.replace(helsinki, zone)),
+            Error::InvalidSetting
+        );
+    }
+
+    let ca_with_nul = CONFIG.replace(r"\nMIIB\n", r"\nMIIB\u0000\n");
+    assert_eq!(refused::<RelayConfig>(&ca_with_nul), Error::InvalidSetting);
+    let mut import = round_trip::<EnrollmentRequest>(ENROLLMENT);
+    let config = round_trip::<RelayConfig>(CONFIG);
+    let mut profile = config.relay_settings.wifi[1].clone();
+    profile.ca.push('\0');
+    import.import.wifi.push(profile);
+    assert_eq!(managed::encode(&import), Err(Error::InvalidSetting));
+}
+
+#[test]
 fn config_limits() {
     let with_profiles = CONFIG.replace(r#""display_defaults":{"#, r#""display_defaults":{"profiles":[],"#);
     assert_eq!(refused::<RelayConfig>(&with_profiles), Error::InvalidSetting);
