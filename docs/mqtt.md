@@ -39,7 +39,7 @@ content routes in the general table are later work.
 | `relay/R/displays` | Politburo | `RelayDisplays`: the complete approved display list with names | 1 | Yes |
 | `relay/R/reported` | Relay R | v1 Report acknowledging the durable central default | 1 | Yes |
 | `relay/R/config/reported` | Relay R | `ConfigReported`: accepted and refused settings and display revisions, Wi-Fi source | 1 | Yes |
-| `relay/R/status` | Relay R | `RelayStatus`: mode, versions, uptime, served content revision, firmware package, memory | 1 | Yes |
+| `relay/R/status` | Relay R | `RelayStatus`: mode, versions, uptime, Wi-Fi address, served content revision, firmware package, memory | 1 | Yes |
 | `relay/R/availability` | Relay R and its Last Will | `Availability`: `online` or `offline` | 1 | Yes |
 | `relay/R/display/D/status` | Relay R | `DisplayStatus`: last check-in, settings fingerprints and mask, central content | 1 | Yes |
 
@@ -156,8 +156,11 @@ when newer acceptance or storage reports arrive.
 `relay/R/status`:
 
 ```json
-{"v":1,"relay":"0a1b2c3d4e5f","observed_ms":1797724805000,"mode":"managed","model":"Wio-LR2021","firmware":"1.3.0","uptime_s":86400,"rssi_dbm":-61,"content_revision":1797724700000,"displays":2,"display_firmware":{"sha256":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","state":"ready"},"relay_firmware":{"sha256":"60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752","state":"running"},"heap_free":61234,"heap_min":48100,"psram_free":7340032}
+{"v":1,"relay":"0a1b2c3d4e5f","observed_ms":1797724805000,"mode":"managed","model":"Wio-LR2021","firmware":"1.3.0","uptime_s":86400,"rssi_dbm":-61,"address":"192.0.2.10","content_revision":1797724700000,"displays":2,"display_firmware":{"sha256":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","state":"ready"},"relay_firmware":{"sha256":"60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752","state":"running"},"heap_free":61234,"heap_min":48100,"psram_free":7340032}
 ```
+
+`address` is the relay's IPv4 address on its own Wi-Fi network, for an operator who can reach that network. It is
+omitted without a lease. Politburo may see a different source address through NAT.
 
 `relay/R/display/D/status`:
 

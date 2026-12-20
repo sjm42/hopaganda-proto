@@ -26,7 +26,7 @@ const ERROR: &str = r#"{"error":"enrollment_closed"}"#;
 const CONFIG: &str = r#"{"v":1,"relay":"0a1b2c3d4e5f","revision":1797724800000,"issued_ms":1797724800000,"relay_settings":{"time_zone":"EET-2EEST,M3.5.0/3,M10.5.0/4","hostname":"relay-lobby","ntp":"ntp.example.net","oled_timeout_s":120,"heartbeat_s":60,"telemetry_s":300,"wifi":[{"ssid":"Example-Infra","password":"correct-horse-42"},{"ssid":"Example-Corp","password":"enterprise-pass","username":"relay-0a1b","identity":"anonymous","server_domain":"radius.example.net","ca":"-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"}],"display_firmware":{"sha256":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","bytes":1835008},"relay_firmware":{"sha256":"60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752","bytes":3190880}},"display_defaults":{"power_mode":"auto","checkin_battery_s":3600,"checkin_usb_s":300,"checkin_jitter_s":120}}"#;
 const DISPLAYS: &str = r#"{"v":1,"relay":"0a1b2c3d4e5f","revision":1797724860000,"issued_ms":1797724860000,"displays":[{"display":"1a2b3c4d5e6f","name":"lobby"},{"display":"1a2b3c4d5e70","name":""}]}"#;
 const REPORTED: &str = r#"{"v":1,"relay":"0a1b2c3d4e5f","observed_ms":1797724805000,"settings":{"revision":1797724800000},"displays":{"revision":null,"refused":{"revision":1797724860000,"reason":"invalid"}},"wifi":"central","ssid":"Example-Infra"}"#;
-const STATUS: &str = r#"{"v":1,"relay":"0a1b2c3d4e5f","observed_ms":1797724805000,"mode":"managed","model":"Wio-LR2021","firmware":"1.3.0","uptime_s":86400,"rssi_dbm":-61,"content_revision":1797724700000,"displays":2,"display_firmware":{"sha256":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","state":"ready"},"relay_firmware":{"sha256":"60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752","state":"running"},"heap_free":61234,"heap_min":48100,"psram_free":7340032}"#;
+const STATUS: &str = r#"{"v":1,"relay":"0a1b2c3d4e5f","observed_ms":1797724805000,"mode":"managed","model":"Wio-LR2021","firmware":"1.3.0","uptime_s":86400,"rssi_dbm":-61,"address":"192.0.2.10","content_revision":1797724700000,"displays":2,"display_firmware":{"sha256":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","state":"ready"},"relay_firmware":{"sha256":"60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752","state":"running"},"heap_free":61234,"heap_min":48100,"psram_free":7340032}"#;
 const DISPLAY_STATUS: &str = r#"{"v":1,"relay":"0a1b2c3d4e5f","display":"1a2b3c4d5e6f","observed_ms":1797724810000,"model":"E1002","firmware":"1.2.0","power":"battery","battery_mv":3987,"rssi_dbm":-70,"settings":{"offered":"2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae","held":"2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae","local":0,"managed":true},"content":{"stored":1797724700000,"applied":1797724700000}}"#;
 
 /// Decode, validate and re-encode to the same bytes.
@@ -59,7 +59,11 @@ fn mqtt_vectors() {
     round_trip::<RelayConfig>(CONFIG);
     round_trip::<RelayDisplays>(DISPLAYS);
     round_trip::<ConfigReported>(REPORTED);
-    round_trip::<RelayStatus>(STATUS);
+    let status: RelayStatus = round_trip(STATUS);
+    assert_eq!(status.address, Some(core::net::Ipv4Addr::new(192, 0, 2, 10)));
+    let older: RelayStatus = managed::decode(STATUS.replace(r#""address":"192.0.2.10","#, "").as_bytes()).unwrap();
+    assert_eq!(older.address, None);
+    refused::<RelayStatus>(&STATUS.replace("192.0.2.10", "192.0.2.300"));
     let status: DisplayStatus = round_trip(DISPLAY_STATUS);
     assert!(status.settings.adopted());
 }

@@ -836,6 +836,10 @@ pub struct RelayStatus {
     pub uptime_s: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rssi_dbm: Option<i8>,
+    /// The relay's IPv4 address on its Wi-Fi network, for reaching its local web interface. Politburo may see another
+    /// source address through NAT.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<Ipv4Addr>,
     /// The central content revision the relay serves, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content_revision: Option<u64>,
