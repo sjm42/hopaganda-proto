@@ -16,8 +16,8 @@
 - Draft managed-mode contracts, additive only: `hopaganda_proto::managed` (feature `json`) types and validation for
   the device HTTPS bodies and the managed MQTT payloads, `DeviceId` as a JSON string, `state::next_revision` and
   `state::stream`. Managed relays take their hostname, NTP server, OLED timeout, relay image and display firmware
-  package from Politburo, fetched over device HTTPS. `managed::Availability` encodes the bare `online`/`offline` availability
-  payload; the MQTT guide gives its bytes, the Last Will and how to read retained availability.
+  package from Politburo, fetched over device HTTPS. `managed::Availability` encodes the bare `online`/`offline`
+  availability payload; the MQTT guide gives its bytes, the Last Will and how to read retained availability.
   New guide [device HTTPS interface](docs/device-api.md); managed sections of the MQTT, link and enrollment guides.
 
 ## 1.2.0 (2026-12-19)

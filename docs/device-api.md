@@ -8,7 +8,7 @@ Types and validation live in `hopaganda_proto::managed` (feature `json`); the ve
 
 ## Transport
 
-- HTTPS with TLS 1.3 only and HTTP/1.1, on the configured device port, for example 8443. Base path `/device/v1`.
+- HTTPS with TLS 1.3 only and HTTP/1.1, on the configured device port, for example 63749. Base path `/device/v1`.
   The relay pins the listener's certificate at enrollment and requires it afterwards.
 - JSON bodies are UTF-8 `application/json`, at most 16 KiB. Unknown and duplicate fields are refused. The backup
   upload is `application/octet-stream`, at most 256 KiB. Reject an oversized body before reading all of it.
@@ -78,7 +78,7 @@ is closed.
 the relay ID. `ca` is the PEM trust for the broker's chain.
 
 ```json
-{"relay":"0a1b2c3d4e5f","device_token":"vsXM09rh6O_2_QQLEhkgJy41PENKUVhfZm10e4KJkJc","mqtt":{"uri":"mqtts://mqtt.example.net:8883","client_id":"0a1b2c3d4e5f","username":"0a1b2c3d4e5f","password":"-gEIDxYdJCsyOUBHTlVcY2pxeH-GjZSboqmwt77FzNM","root":"hopaganda/v1","ca":"-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"}}
+{"relay":"0a1b2c3d4e5f","device_token":"vsXM09rh6O_2_QQLEhkgJy41PENKUVhfZm10e4KJkJc","mqtt":{"uri":"mqtts://mqtt.example.net:62483","client_id":"0a1b2c3d4e5f","username":"0a1b2c3d4e5f","password":"-gEIDxYdJCsyOUBHTlVcY2pxeH-GjZSboqmwt77FzNM","root":"hopaganda/v1","ca":"-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"}}
 ```
 
 ## Display pairings

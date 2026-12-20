@@ -150,7 +150,8 @@ misses the answer does not get it again. The display takes the settings and cont
 check-in button it shows its maintenance access screen; on a timer it keeps its content on the panel.
 
 The relay sends the admin token only as a salted PBKDF2-HMAC-SHA256 hash and omits it when unset. A standalone
-display can keep its own token, also stored as a hash. A managed display clears any local token with its other overrides.
+display can keep its own token, also stored as a hash. A managed display clears any local token with its
+other overrides.
 
 ### Settings record
 
