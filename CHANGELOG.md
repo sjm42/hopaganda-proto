@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.3.0 (2026-12-21)
 
 - Enable the BLE managed settings flag (4) and feature (128), with wire vectors. Relays must gate the flag on
   the display capability because older displays refuse it. Rust callers constructing `SettingsOffer` supply
