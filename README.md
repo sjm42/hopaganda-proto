@@ -44,6 +44,7 @@ This library has no flashable image.
 | What does a directive mean, and what bytes cross the wire? | [Postcard contract and examples](docs/protocol.md) |
 | How do REST, MQTT and retained messages interact? | [MQTT mapping](docs/mqtt.md) and [relay REST API](https://github.com/sjm42/hopaganda-relay/blob/master/docs/api.md) |
 | Who can join, configure or revoke a device? | [Enrollment and ownership](docs/enrollment.md) |
+| How does a managed relay talk to Politburo over HTTPS? | [Device HTTPS interface](docs/device-api.md) (draft) |
 | Where do keys live, and how does restore work? | [Security and full backups](docs/security.md) |
 | How does a sign check in and receive pixels? | [Rendering and BLE delivery contract](docs/rendering.md) |
 | How does a display pair with its relay over BLE? | [BLE link: GATT, passkey binding and check-in](docs/link.md) |

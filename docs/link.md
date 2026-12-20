@@ -115,13 +115,21 @@ local value wins. A local value
 equal to the one it would inherit is not kept: the display stores it as inherited, both when it saves and when a new
 relay record arrives, so a value typed during deployment still follows the relay later. The Wi-Fi list is one field.
 
-Planned for managed relays: settings flag 4, **managed**, in `Welcome`. A display that receives it drops every
-local value, keeps none while the flag stays set, locks its settings page and reports an empty local-field mask in
-later `Hello` messages. An empty mask with a fingerprint matching the relay's offer is the adoption evidence. The
-relay sends the flag only to displays whose firmware announces support for it; older displays are incompatible with
-managed mode and are updated over BLE first. In managed mode the record's Wi-Fi list is the relay's own
-WPA-Personal profiles, and its hostname is the name Politburo assigned. The green-button visit stays a normal BLE
-check-in. [Decisions](https://github.com/sjm42/hopaganda-politburo/blob/master/docs/decisions.md)
+**Planned for managed relays (draft).** A display that supports managed policy announces feature 128, managed,
+together with feature 64. A managed relay sets `Welcome` settings flag 4, **managed**, at every check-in of such a
+display. While it receives the flag the display:
+
+- drops every local value and stores none, as for flag 1, and keeps doing so at each check-in with the flag;
+- refuses local settings writes and shows its settings page read-only, saying the relay's administrator manages it;
+- reports an empty local-field mask in later `Hello` messages.
+
+An empty mask with a fingerprint matching the relay's offer is the adoption evidence. A check-in without the flag,
+for example after the relay is decommissioned, unlocks the page; local values set from then on take precedence again.
+The relay sends the flag only to displays with feature 128; a managed relay treats older displays as incompatible
+and offers them firmware over BLE first. `hopaganda_proto::link` reserves `Features::MANAGED` and `WELCOME_MANAGED`.
+The codec refuses flag 4 until relay and display adopt it together, with new vectors. In managed mode the record's
+Wi-Fi list is the relay's own WPA-Personal profiles, and its hostname is the name Politburo assigned. The
+green-button visit stays a normal BLE check-in. [Decisions](https://github.com/sjm42/hopaganda-politburo/blob/master/docs/decisions.md)
 [Politburo settings design](https://github.com/sjm42/hopaganda-politburo/blob/master/docs/service.md#managed-settings-and-check-in-cadence)
 
 `Hello` ends with the SHA-256 of the relay record the display holds, if any, and a bit set of its local fields, bit
@@ -238,7 +246,8 @@ the value, strings as a byte count then UTF-8. Every message starts with the lin
 
 A frame state is a revision (positive u64) followed by the 32-byte SHA-256 fingerprint from the
 [frame contract](rendering.md). Features: 1 battery, 2 buttons, 4 buzzer, 8 LED, 16 partial refresh, 32 local time
-(accepts the UTC offset in `Welcome`), 64 settings (takes the relay's settings record). Start reasons:
+(accepts the UTC offset in `Welcome`), 64 settings (takes the relay's settings record), 128 managed (draft:
+honours the managed settings flag). Start reasons:
 0 power-up, 1 reset, 2 abnormal reset, 3 timer, 4 button, 5 maintenance (a check-in while the display's maintenance
 mode runs). The relay signal is the RSSI the display measured on this
 connection before sending `Hello`, a single two's-complement byte; the relay adds its own reading of the display, so

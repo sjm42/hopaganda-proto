@@ -1,0 +1,191 @@
+//! Managed-mode contract vectors. Every vector here also appears in docs/device-api.md or docs/mqtt.md, and must
+//! decode, validate and re-encode to the same bytes. All IDs, names and secrets are fictional.
+#![cfg(feature = "json")]
+
+use hopaganda_proto::{
+    Error,
+    managed::{
+        self, ConfigReported, Credentials, Decision, DisplayStatus, EnrollmentReply, EnrollmentRequest, ErrorReply,
+        PairingReply, PairingRequest, RelayConfig, RelayDisplays, RelayStatus, RevisionCheck, RevisionReply, Validate,
+    },
+    settings::Profile,
+    state::{self, Decision as Stream},
+};
+use serde::{Serialize, de::DeserializeOwned};
+
+const ENROLLMENT: &str = r#"{"relay":"0a1b2c3d4e5f","model":"Wio-LR2021","firmware":"1.3.0","capabilities":["managed-v1"],"code":"482915","session":"X2ZtdHuCiZCXnqWss7rByM_W3eTr8vkABw4VHCMqMTg","import":{"displays":[{"display":"1a2b3c4d5e6f","name":"lobby","model":"E1002","firmware":"1.2.0"}],"wifi":[{"ssid":"Example-Infra","password":"correct-horse-42"}],"time_zone":"EET-2EEST,M3.5.0/3,M10.5.0/4"}}"#;
+const ENROLLMENT_REPLY: &str = r#"{"state":"pending","expires_ms":1797725700000}"#;
+const CREDENTIALS: &str = r#"{"relay":"0a1b2c3d4e5f","device_token":"vsXM09rh6O_2_QQLEhkgJy41PENKUVhfZm10e4KJkJc","mqtt":{"uri":"mqtts://mqtt.example.net:8883","client_id":"0a1b2c3d4e5f","username":"0a1b2c3d4e5f","password":"-gEIDxYdJCsyOUBHTlVcY2pxeH-GjZSboqmwt77FzNM","root":"hopaganda/v1","ca":"-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"}}"#;
+const PAIRING: &str = r#"{"display":"1a2b3c4d5e70","model":"E1002","firmware":"1.2.0","name":"cafe"}"#;
+const PAIRING_REPLY: &str = r#"{"state":"approved"}"#;
+const REVISIONS: &str = r#"{"content":1797724700000,"settings":1797724800000,"displays":null}"#;
+const REVISIONS_REPLY: &str = r#"{"state":"current","server_ms":1797724900000}"#;
+const ERROR: &str = r#"{"error":"enrollment_closed"}"#;
+
+const CONFIG: &str = r#"{"v":1,"relay":"0a1b2c3d4e5f","revision":1797724800000,"issued_ms":1797724800000,"relay_settings":{"time_zone":"EET-2EEST,M3.5.0/3,M10.5.0/4","hostname":"relay-lobby","ntp":"ntp.example.net","oled_timeout_s":120,"heartbeat_s":60,"telemetry_s":300,"wifi":[{"ssid":"Example-Infra","password":"correct-horse-42"},{"ssid":"Example-Corp","password":"enterprise-pass","username":"relay-0a1b","identity":"anonymous","server_domain":"radius.example.net","ca":"-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"}],"display_firmware":{"sha256":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","bytes":1835008},"relay_firmware":{"sha256":"60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752","bytes":3190880}},"display_defaults":{"power_mode":"auto","checkin_battery_s":3600,"checkin_usb_s":300,"checkin_jitter_s":120}}"#;
+const DISPLAYS: &str = r#"{"v":1,"relay":"0a1b2c3d4e5f","revision":1797724860000,"issued_ms":1797724860000,"displays":[{"display":"1a2b3c4d5e6f","name":"lobby"},{"display":"1a2b3c4d5e70","name":""}]}"#;
+const REPORTED: &str = r#"{"v":1,"relay":"0a1b2c3d4e5f","observed_ms":1797724805000,"settings":{"revision":1797724800000},"displays":{"revision":null,"refused":{"revision":1797724860000,"reason":"invalid"}},"wifi":"central","ssid":"Example-Infra"}"#;
+const STATUS: &str = r#"{"v":1,"relay":"0a1b2c3d4e5f","observed_ms":1797724805000,"mode":"managed","model":"Wio-LR2021","firmware":"1.3.0","uptime_s":86400,"rssi_dbm":-61,"content_revision":1797724700000,"displays":2,"display_firmware":{"sha256":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","state":"ready"},"relay_firmware":{"sha256":"60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752","state":"running"},"heap_free":61234,"heap_min":48100,"psram_free":7340032}"#;
+const DISPLAY_STATUS: &str = r#"{"v":1,"relay":"0a1b2c3d4e5f","display":"1a2b3c4d5e6f","observed_ms":1797724810000,"model":"E1002","firmware":"1.2.0","power":"battery","battery_mv":3987,"rssi_dbm":-70,"settings":{"offered":"2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae","held":"2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae","local":0,"managed":true},"content":{"stored":1797724700000,"applied":1797724700000}}"#;
+
+/// Decode, validate and re-encode to the same bytes.
+fn round_trip<T: Serialize + DeserializeOwned + Validate>(vector: &str) -> T {
+    let value: T = managed::decode(vector.as_bytes()).unwrap();
+    assert_eq!(String::from_utf8(managed::encode(&value).unwrap()).unwrap(), vector);
+    value
+}
+
+fn refused<T: DeserializeOwned + Validate>(json: &str) -> Error {
+    managed::decode::<T>(json.as_bytes()).map(|_| ()).unwrap_err()
+}
+
+#[test]
+fn device_api_vectors() {
+    let request: EnrollmentRequest = round_trip(ENROLLMENT);
+    assert_eq!(request.import.displays[0].name, "lobby");
+    let reply: EnrollmentReply = round_trip(ENROLLMENT_REPLY);
+    assert_eq!(reply.state, Decision::Pending);
+    round_trip::<Credentials>(CREDENTIALS);
+    round_trip::<PairingRequest>(PAIRING);
+    assert_eq!(round_trip::<PairingReply>(PAIRING_REPLY).state, Decision::Approved);
+    assert_eq!(round_trip::<RevisionCheck>(REVISIONS).displays, None);
+    round_trip::<RevisionReply>(REVISIONS_REPLY);
+    round_trip::<ErrorReply>(ERROR);
+}
+
+#[test]
+fn mqtt_vectors() {
+    round_trip::<RelayConfig>(CONFIG);
+    round_trip::<RelayDisplays>(DISPLAYS);
+    round_trip::<ConfigReported>(REPORTED);
+    round_trip::<RelayStatus>(STATUS);
+    let status: DisplayStatus = round_trip(DISPLAY_STATUS);
+    assert!(status.settings.adopted());
+}
+
+#[test]
+fn debug_hides_secrets() {
+    let request: EnrollmentRequest = managed::decode(ENROLLMENT.as_bytes()).unwrap();
+    let text = format!("{request:?}");
+    assert!(!text.contains("X2ZtdHu") && !text.contains("correct-horse"), "{text}");
+    let credentials: Credentials = managed::decode(CREDENTIALS.as_bytes()).unwrap();
+    let text = format!("{credentials:?}");
+    assert!(!text.contains("vsXM09") && !text.contains("-gEIDx"), "{text}");
+}
+
+#[test]
+fn enrollment_limits() {
+    let without = ENROLLMENT.replace(r#"["managed-v1"]"#, "[]");
+    assert_eq!(refused::<EnrollmentRequest>(&without), Error::InvalidSetting);
+    let short_code = ENROLLMENT.replace("482915", "48291");
+    assert_eq!(refused::<EnrollmentRequest>(&short_code), Error::InvalidSetting);
+    let short_secret = ENROLLMENT.replace("X2ZtdHu", "X2ZtdH");
+    assert_eq!(refused::<EnrollmentRequest>(&short_secret), Error::InvalidJson);
+    let unknown = ENROLLMENT.replace(r#""code""#, r#""extra":1,"code""#);
+    assert_eq!(refused::<EnrollmentRequest>(&unknown), Error::InvalidJson);
+    let duplicate = ENROLLMENT.replace(r#""code":"482915""#, r#""code":"482915","code":"482915""#);
+    assert_eq!(refused::<EnrollmentRequest>(&duplicate), Error::InvalidJson);
+    let bad_id = ENROLLMENT.replace("0a1b2c3d4e5f", "0A1B2C3D4E5F");
+    assert_eq!(refused::<EnrollmentRequest>(&bad_id), Error::InvalidJson);
+    let big = format!("{}{}", ENROLLMENT, " ".repeat(managed::MAX_BODY_BYTES));
+    assert_eq!(refused::<EnrollmentRequest>(&big), Error::TooLarge);
+}
+
+#[test]
+fn credentials_name_their_relay() {
+    let other = CREDENTIALS.replace(r#""client_id":"0a1b2c3d4e5f""#, r#""client_id":"0a1b2c3d4e60""#);
+    assert_eq!(refused::<Credentials>(&other), Error::InvalidSetting);
+    let plain = CREDENTIALS.replace("mqtts://", "mqtt://");
+    assert_eq!(refused::<Credentials>(&plain), Error::InvalidSetting);
+}
+
+#[test]
+fn display_records_inherit_personal_wifi() {
+    let config: RelayConfig = managed::decode(CONFIG.as_bytes()).unwrap();
+    let record = config.display_record("lobby");
+    assert_eq!(
+        record.profiles,
+        Some(vec![Profile {
+            ssid: "Example-Infra".into(),
+            password: "correct-horse-42".into()
+        }])
+    );
+    assert_eq!(record.hostname.as_deref(), Some("lobby"));
+    assert_eq!(record.checkin_battery_s, Some(3600));
+    assert!(record.encode().is_ok());
+    assert_eq!(config.display_record("").hostname, None);
+}
+
+#[test]
+fn config_limits() {
+    let with_profiles = CONFIG.replace(r#""display_defaults":{"#, r#""display_defaults":{"profiles":[],"#);
+    assert_eq!(refused::<RelayConfig>(&with_profiles), Error::InvalidSetting);
+    let with_name = CONFIG.replace(r#""display_defaults":{"#, r#""display_defaults":{"hostname":"x","#);
+    assert_eq!(refused::<RelayConfig>(&with_name), Error::InvalidSetting);
+    let zero = CONFIG.replace(r#""revision":1797724800000"#, r#""revision":0"#);
+    assert_eq!(refused::<RelayConfig>(&zero), Error::ZeroRevision);
+    let newer = CONFIG.replace(r#""v":1"#, r#""v":2"#);
+    assert_eq!(refused::<RelayConfig>(&newer), Error::UnsupportedVersion);
+    let no_wifi = CONFIG.replace(
+        &CONFIG[CONFIG.find(r#""wifi":["#).unwrap()..CONFIG.find(r#"],"display_firmware""#).unwrap() + 1],
+        r#""wifi":[]"#,
+    );
+    assert_eq!(refused::<RelayConfig>(&no_wifi), Error::InvalidSetting);
+    let short_pass = CONFIG.replace("correct-horse-42", "short");
+    assert_eq!(refused::<RelayConfig>(&short_pass), Error::InvalidSetting);
+    let interval = CONFIG.replace(r#""heartbeat_s":60"#, r#""heartbeat_s":5"#);
+    assert_eq!(refused::<RelayConfig>(&interval), Error::InvalidSetting);
+    let dotted = CONFIG.replace(r#""hostname":"relay-lobby""#, r#""hostname":"relay.lobby""#);
+    assert_eq!(refused::<RelayConfig>(&dotted), Error::InvalidSetting);
+    let oled = CONFIG.replace(r#""oled_timeout_s":120"#, r#""oled_timeout_s":86401"#);
+    assert_eq!(refused::<RelayConfig>(&oled), Error::InvalidSetting);
+    let huge = CONFIG.replace(r#""bytes":1835008"#, r#""bytes":8388609"#);
+    assert_eq!(refused::<RelayConfig>(&huge), Error::InvalidSetting);
+    let slot = CONFIG.replace(r#""bytes":3190880"#, r#""bytes":6291457"#);
+    assert_eq!(refused::<RelayConfig>(&slot), Error::InvalidSetting);
+    let short = CONFIG.replace("b0f00a08", "b0f00a0");
+    assert_eq!(refused::<RelayConfig>(&short), Error::InvalidJson);
+}
+
+#[test]
+fn display_list_limits() {
+    let same_id = DISPLAYS.replace("1a2b3c4d5e70", "1a2b3c4d5e6f");
+    assert_eq!(refused::<RelayDisplays>(&same_id), Error::InvalidSetting);
+    let same_name = DISPLAYS.replace(r#""name":"""#, r#""name":"LOBBY""#);
+    assert_eq!(refused::<RelayDisplays>(&same_name), Error::InvalidSetting);
+    let bad_name = DISPLAYS.replace(r#""name":"lobby""#, r#""name":"lobby 1""#);
+    assert_eq!(refused::<RelayDisplays>(&bad_name), Error::InvalidSetting);
+}
+
+#[test]
+fn adoption_needs_managed_empty_mask_and_match() {
+    let status: DisplayStatus = managed::decode(DISPLAY_STATUS.as_bytes()).unwrap();
+    let mut s = status.settings;
+    assert!(s.adopted());
+    s.local = 1 << 4;
+    assert!(!s.adopted());
+    s.local = 0;
+    s.managed = false;
+    assert!(!s.adopted());
+    s.managed = true;
+    s.held = None;
+    assert!(!s.adopted());
+    let upper = DISPLAY_STATUS.replace("2c26b46b", "2C26B46B");
+    assert_eq!(refused::<DisplayStatus>(&upper), Error::InvalidJson);
+}
+
+#[test]
+fn revisions() {
+    assert_eq!(state::next_revision(1_797_724_800_000, 0), 1_797_724_800_000);
+    assert_eq!(
+        state::next_revision(1_797_724_800_000, 1_797_724_900_000),
+        1_797_724_900_001
+    );
+    assert_eq!(state::next_revision(5, u64::MAX), u64::MAX);
+    assert_eq!(state::stream(None, 7, false), Ok(Stream::Replace));
+    assert_eq!(state::stream(Some(7), 8, false), Ok(Stream::Replace));
+    assert_eq!(state::stream(Some(7), 6, false), Ok(Stream::Ignore));
+    assert_eq!(state::stream(Some(7), 7, true), Ok(Stream::Unchanged));
+    assert_eq!(state::stream(Some(7), 7, false), Err(Error::RevisionConflict));
+    assert_eq!(state::stream(Some(7), 0, true), Err(Error::ZeroRevision));
+}

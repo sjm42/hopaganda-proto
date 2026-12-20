@@ -137,6 +137,9 @@ pub struct SettingsOffer {
 
 const RESET_LOCAL: u8 = 1;
 const ENTER_MAINTENANCE: u8 = 2;
+/// Planned `Welcome` settings flag for displays with [`Features::MANAGED`]: the relay is managed, so the display
+/// drops and locks its local values. Reserved here; the codec refuses it until relay and display adopt it together.
+pub const WELCOME_MANAGED: u8 = 4;
 
 /// A display's power source and charging state, as its charger reports it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -180,6 +183,9 @@ impl Features {
     /// Takes settings from the relay: `Welcome` may name them, and the display may ask with `Settings`. The relay
     /// names them to no other display.
     pub const SETTINGS: u32 = 64;
+    /// Planned with managed relays: the display honours the managed settings flag ([`WELCOME_MANAGED`]). Not yet
+    /// announced by any firmware.
+    pub const MANAGED: u32 = 128;
 
     pub fn has(self, feature: u32) -> bool {
         self.0 & feature != 0

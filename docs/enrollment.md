@@ -14,12 +14,66 @@ can be reached over the public Internet. Human operators use a separate HTTPS li
 | Pending | Operator starts enrollment against the permanent device HTTPS URL | Remember the first certificate for the pending attempt and wait for despot approval |
 | Managed | Approval and complete validated configuration committed | Central content and settings, outbound MQTT and HTTPS, local diagnostics and connectivity recovery |
 | Managed offline | Loss of central connectivity | Serve cached central content/settings to approved displays and retry |
-| Revoked | The despot confirms the relay ID and reason | Deny MQTT and device HTTPS access and immediately request active MQTT disconnection |
+| Revoked | Politburo's device listener refuses the device token | Serve cached state, show the refusal locally, retry hourly |
+| Decommissioned | Operator leaves managed mode locally | Standalone authority returns; the page reminds the operator to remove the relay in Politburo |
 
 [Pilot decisions](https://github.com/sjm42/hopaganda-politburo/blob/master/docs/decisions.md)
 
 A loss of Wi-Fi, NTP, broker or Politburo never returns a managed device to standalone authority. Revocation does
 not erase anything already on a disconnected device. The relay accepts no local policy change during an outage.
+
+### Managed-mode states (draft)
+
+The relay reports its mode in `relay/R/status` as `standalone`, `pending`, `managed`, `managed_offline`, `revoked`
+or `decommissioned`.
+
+**What a managed relay stores.** Besides its standalone record: the mode; the device URL and the pinned device
+certificate fingerprint; the device token; the MQTT access (URI, username, password, broker CA); the accepted
+`relay/R/config` and `relay/R/displays` payloads with their revisions, as exact bytes; the central content and its
+revision; the last working Wi-Fi profile set; unsent display pairing submissions; and the digest of the last
+acknowledged backup. All of it is in the full backup. A pending attempt (code, session secret, candidate pin and
+collected but unconfirmed credentials) stays in RAM: a reboot abandons it and leaves the previous mode.
+
+**Transitions.**
+
+| From | To | When |
+|---|---|---|
+| Standalone, Decommissioned, Revoked | Pending | The operator starts enrollment on the admin page with the device URL |
+| Pending | Managed | Credentials collected, MQTT connected with them, `confirm` answered 204; then committed |
+| Pending | Previous mode | Rejected, expired, certificate changed, cancelled, reboot or a failed commit |
+| Managed | Managed offline | MQTT disconnected; back to Managed when it reconnects |
+| Managed, Managed offline | Revoked | The device listener answers `unauthorized` to the device token |
+| Revoked | Managed | The device listener accepts the token again, for example after a database restore was corrected |
+| Managed, Managed offline, Revoked | Decommissioned | The operator decommissions with the admin token and a typed confirmation |
+| Any | Setup | Factory reset: credentials, pin, cached central state and bonds are erased |
+
+The broker denies every login while Politburo is down, so refused MQTT credentials alone are an outage, not a
+revocation: the relay stays Managed offline and shows "broker refused credentials". After 10 minutes of refusals it
+makes the [revision check](device-api.md#revision-check), whose answer settles which it is. Decommissioning deletes
+the credentials and pin, keeps the cached content, displays and bonds, stops sending the managed flag to displays
+and unlocks local authoring. It does not tell Politburo; the despot revokes or removes the relay there.
+
+**Locks while Managed, Managed offline or Revoked.**
+
+| Function | Managed behaviour |
+|---|---|
+| Content editor, REST content writes, standalone MQTT `set`, `set/json`, `set/text` | Refused with a "managed" reason; the relay no longer subscribes to the standalone topics |
+| Relay time zone, hostname, NTP server, OLED timeout, reporting intervals, Wi-Fi profiles, admin token | Read-only, from `relay/R/config`. Exception: emergency Wi-Fi repair through the recovery AP, reported as an override |
+| Display firmware URL, offer and force | Replaced by the package `relay/R/config` names, fetched from Politburo; no local URL |
+| Display defaults and display names | Read-only, from `relay/R/config` and `relay/R/displays` |
+| Display enrollment window and passkey pairing | Allowed; a new pairing is submitted over device HTTPS and gets no content until approved |
+| Display **Remove** | Allowed; the despot marks the display retired in Politburo |
+| Relay firmware | From the image `relay/R/config` names, fetched from Politburo; local OTA by URL only in the recovery AP |
+| Diagnostics, maintenance requests | Allowed |
+| Full backup download and archive restore | Allowed with the admin token |
+| Recovery AP | Network repair, archive restore and relay OTA by URL only |
+| Factory reset with the USER button | Allowed |
+
+**Restore.** An archive restores the mode and credentials it contains. A restored managed relay starts Managed
+offline and makes the revision check before it acts on retained payloads. Restoring a standalone archive returns
+the relay to standalone: local administrators with the admin token and physical access are trusted, and the despot
+sees the relay's status change. Replacement hardware restored from a managed archive takes over the identity and
+credentials; keeping the original unit off the network is the operator's responsibility.
 
 ## Commission a relay
 
@@ -35,11 +89,12 @@ not erase anything already on a disconnected device. The relay accepts no local 
    Use a separate high-entropy secret for the pending session. The local
    relay page and the despot's pending row both show the code. The despot compares the displayed code and relay ID
    and clicks **OK** on that row. Keep codes and pending session secrets out of logs.
-4. Only the original pending session can collect the approved configuration. Give it the managed identity,
-   policy, HTTPS device credential (a random 32-byte bearer token), broker address, broker trust and a separate
-   MQTT username and password. Politburo stores both credentials hashed. Apply attempt expiry and idempotent
-   retry. A pending attempt has its own expiry. Reject enrollment of an identity that is already active. A relay
-   replaced from its archive is not a new enrollment: it reuses the archived identity and credentials.
+4. Only the original pending session can collect the approved configuration
+   ([routes](device-api.md#enrollment)). Give it the managed identity, policy, HTTPS device credential (a random
+   32-byte bearer token), broker address, broker trust and a separate MQTT username and password. Politburo stores
+   both credentials hashed. Apply attempt expiry and idempotent retry. A pending attempt has its own expiry. Reject
+   enrollment of an identity that is already active. A relay replaced from its archive is not a new enrollment: it
+   reuses the archived identity and credentials.
 5. Test both connections before committing managed mode and the device certificate pin. Preserve the old working
    mode until the transition commits. A change to the candidate certificate aborts the attempt. After management
    starts, changing the trust pin requires deliberate local action. Disable local authoring, local managed settings

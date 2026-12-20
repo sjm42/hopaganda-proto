@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Draft managed-mode contracts, additive only: `hopaganda_proto::managed` (feature `json`) types and validation for
+  the device HTTPS bodies and the managed MQTT payloads, `DeviceId` as a JSON string, `state::next_revision` and
+  `state::stream`. Managed relays take their hostname, NTP server, OLED timeout, relay image and display firmware
+  package from Politburo, fetched over device HTTPS. Link reserves `Features::MANAGED` (128) and `WELCOME_MANAGED`
+  (4); the codec still refuses the flag.
+  New guide [device HTTPS interface](docs/device-api.md); managed sections of the MQTT, link and enrollment guides.
+
 ## 1.2.0 (2026-12-19)
 
 - Display settings from the relay: `hopaganda_proto::settings` with the settings record (tag, length, value; unknown

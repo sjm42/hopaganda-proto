@@ -14,6 +14,8 @@ pub mod firmware;
 #[cfg(feature = "json")]
 pub mod json;
 pub mod link;
+#[cfg(feature = "json")]
+pub mod managed;
 pub mod settings;
 pub mod state;
 mod wire;

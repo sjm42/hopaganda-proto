@@ -28,6 +28,28 @@ pub fn managed(current: &Content<'_>, incoming: &Content<'_>) -> Result<Decision
     }
 }
 
+/// The next central revision Politburo issues on a stream: the issue time in Unix milliseconds, or one above the
+/// last issued revision when the clock is behind it. A database restored from an older snapshot therefore issues
+/// revisions above what relays accepted before the restore.
+pub fn next_revision(now_ms: u64, last: u64) -> u64 {
+    now_ms.max(last.saturating_add(1))
+}
+
+/// Whether a relay accepts a managed settings or displays record at `incoming` when it holds `current`.
+/// `identical` says whether the incoming record's bytes equal the held record's. A lower revision is a stale
+/// retained copy; the same revision with other bytes is a conflict.
+pub fn stream(current: Option<u64>, incoming: u64, identical: bool) -> Result<Decision, Error> {
+    if incoming == 0 {
+        return Err(Error::ZeroRevision);
+    }
+    match current.map(|c| incoming.cmp(&c)) {
+        None | Some(Ordering::Greater) => Ok(Decision::Replace),
+        Some(Ordering::Less) => Ok(Decision::Ignore),
+        Some(Ordering::Equal) if identical => Ok(Decision::Unchanged),
+        Some(Ordering::Equal) => Err(Error::RevisionConflict),
+    }
+}
+
 /// A private source identity. Use the exact topic including root and suffix,
 /// and either the original bytes or their stable digest, consistently.
 #[derive(Clone, Copy, Eq, PartialEq)]
