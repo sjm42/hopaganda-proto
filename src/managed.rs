@@ -785,6 +785,33 @@ impl Validate for ConfigReported {
     }
 }
 
+/// `relay/R/availability`, retained, from the relay and its Last Will: the bare ASCII bytes `online` or `offline`,
+/// not JSON. Advisory: a retained copy says which transition the broker saw last, not when.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Availability {
+    Online,
+    Offline,
+}
+
+impl Availability {
+    /// The exact payload bytes.
+    pub const fn as_bytes(self) -> &'static [u8] {
+        match self {
+            Availability::Online => b"online",
+            Availability::Offline => b"offline",
+        }
+    }
+
+    /// Accept exactly `online` or `offline`: no whitespace, other case, quotes or trailing bytes.
+    pub fn decode(bytes: &[u8]) -> Result<Self, Error> {
+        match bytes {
+            b"online" => Ok(Availability::Online),
+            b"offline" => Ok(Availability::Offline),
+            _ => Err(Error::InvalidReport),
+        }
+    }
+}
+
 /// A relay's operating mode, as its status reports it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

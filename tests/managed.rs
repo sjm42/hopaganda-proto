@@ -5,8 +5,9 @@
 use hopaganda_proto::{
     Error,
     managed::{
-        self, ConfigReported, Credentials, Decision, DisplayStatus, EnrollmentReply, EnrollmentRequest, ErrorReply,
-        PairingReply, PairingRequest, RelayConfig, RelayDisplays, RelayStatus, RevisionCheck, RevisionReply, Validate,
+        self, Availability, ConfigReported, Credentials, Decision, DisplayStatus, EnrollmentReply, EnrollmentRequest,
+        ErrorReply, PairingReply, PairingRequest, RelayConfig, RelayDisplays, RelayStatus, RevisionCheck,
+        RevisionReply, Validate,
     },
     settings::Profile,
     state::{self, Decision as Stream},
@@ -172,6 +173,32 @@ fn adoption_needs_managed_empty_mask_and_match() {
     assert!(!s.adopted());
     let upper = DISPLAY_STATUS.replace("2c26b46b", "2C26B46B");
     assert_eq!(refused::<DisplayStatus>(&upper), Error::InvalidJson);
+}
+
+#[test]
+fn availability_is_bare_ascii() {
+    for (state, hex) in [
+        (Availability::Online, "6f6e6c696e65"),
+        (Availability::Offline, "6f66666c696e65"),
+    ] {
+        let bytes: Vec<u8> = (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect();
+        assert_eq!(state.as_bytes(), bytes.as_slice());
+        assert_eq!(Availability::decode(&bytes), Ok(state));
+    }
+    for bad in [
+        &b""[..],
+        b"Online",
+        b"online\n",
+        b" offline",
+        b"\"online\"",
+        b"1",
+        b"offline\0",
+    ] {
+        assert_eq!(Availability::decode(bad), Err(Error::InvalidReport), "{bad:?}");
+    }
 }
 
 #[test]

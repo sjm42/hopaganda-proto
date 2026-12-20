@@ -16,11 +16,21 @@ the relay default route and the one-frame BLE delivery path.
 ## Managed pilot
 
 **Draft contract.** One shared broker, the root `hopaganda/v1`, an enrolled account per relay and the
-direction-specific permissions below. Payloads other than content and acceptance are JSON, typed and validated by
-`hopaganda_proto::managed` (feature `json`), at most 16 KiB, with unknown and duplicate fields refused. Every JSON
-payload carries `"v":1` and the relay ID. Physical BLE pairing and central approval decide which signs receive
-managed content. [Device HTTPS](device-api.md) handles enrollment, pending display pairings, the revision check and
-backup uploads; backups stay off MQTT. Per-display content routes in the general table are later work.
+direction-specific permissions below. Each payload has one wire format:
+
+| Format | Where | Codec |
+|---|---|---|
+| v1 Postcard | `relay/R/set` content, `relay/R/reported` acceptance | `hopaganda_proto` records, [wire specification](protocol.md) |
+| JSON record | `config`, `displays`, `config/reported`, `status`, `display/D/status` | `hopaganda_proto::managed` (feature `json`) |
+| Bare ASCII | `relay/R/availability` | `managed::Availability` |
+
+The JSON rules apply to JSON records only: at most 16 KiB, unknown and duplicate fields refused, `"v":1` and the
+relay ID in every record. Device HTTPS JSON bodies follow the same size and field rules without `v`; backup uploads
+are opaque archive bytes and firmware downloads keep the files' own formats.
+
+Physical BLE pairing and central approval decide which signs receive managed content. [Device HTTPS](device-api.md)
+handles enrollment, pending display pairings, the revision check and backup uploads; backups stay off MQTT. Per-display
+content routes in the general table are later work.
 
 | Topic | Publisher | Payload | QoS | Retain |
 |---|---|---|---:|---|
@@ -30,7 +40,7 @@ backup uploads; backups stay off MQTT. Per-display content routes in the general
 | `relay/R/reported` | Relay R | v1 Report acknowledging the durable central default | 1 | Yes |
 | `relay/R/config/reported` | Relay R | `ConfigReported`: accepted and refused settings and display revisions, Wi-Fi source | 1 | Yes |
 | `relay/R/status` | Relay R | `RelayStatus`: mode, versions, uptime, served content revision, firmware package, memory | 1 | Yes |
-| `relay/R/availability` | Relay R and its Last Will | `online` or `offline` | 1 | Yes |
+| `relay/R/availability` | Relay R and its Last Will | `Availability`: `online` or `offline` | 1 | Yes |
 | `relay/R/display/D/status` | Relay R | `DisplayStatus`: last check-in, settings fingerprints and mask, central content | 1 | Yes |
 
 The broker grants relay R subscribe on its `set`, `config` and `displays` topics and publish on its `reported`,
@@ -74,6 +84,33 @@ is the defaults plus the relay's WPA-Personal profiles, in order, and its approv
 (`RelayConfig::display_record`). Enterprise profiles are left out because displays support WPA-Personal only. Every
 such record must fit the BLE link; the relay refuses a config whose records would not.
 [BLE settings](link.md#display-settings)
+
+### Availability
+
+`relay/R/availability` is the bare ASCII `online` or `offline`, with no quotes, whitespace or terminator.
+`managed::Availability` encodes and decodes it; anything else is invalid and ignored.
+
+| State | Bytes (hex) |
+|---|---|
+| `online` | `6f6e6c696e65` |
+| `offline` | `6f66666c696e65` |
+
+The relay:
+
+1. sets a Last Will of `offline`, QoS 1, retained, before connecting, with a 60 s keepalive in managed mode, so the
+   broker publishes the Will at most about 90 s after the connection silently fails;
+2. after CONNACK and its subscriptions, publishes `online`, QoS 1, retained, then republishes its status records;
+3. before a deliberate disconnect (restart, firmware install, decommissioning) publishes `offline`, QoS 1, retained,
+   and waits briefly for its PUBACK. A clean DISCONNECT suppresses the Will, so this publish is what reports it.
+
+Politburo reads availability as advisory presence:
+
+- A message delivered with the retain flag, at subscribe or after a reconnect, is prior evidence: the last
+  transition the broker saw, with no time. Show it as such; do not take its arrival as the transition time.
+- A live message, without the retain flag, is a transition observed now; record its receipt time.
+- No retained availability, for example after a broker restart, means unknown until the relay reconnects.
+- `online` proves only a broker session. Delivery and display evidence come from the reports and status records,
+  and a revoked or fenced relay stays so whatever its availability says.
 
 ### Status
 
