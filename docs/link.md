@@ -115,7 +115,9 @@ local value wins. A local value
 equal to the one it would inherit is not kept: the display stores it as inherited, both when it saves and when a new
 relay record arrives, so a value typed during deployment still follows the relay later. The Wi-Fi list is one field.
 
-**Planned for managed relays (draft).** A display that supports managed policy announces feature 128, managed,
+### Managed relay settings
+
+A display that supports managed policy announces feature 128, managed,
 together with feature 64. A managed relay sets `Welcome` settings flag 4, **managed**, at every check-in of such a
 display. While it receives the flag the display:
 
@@ -123,14 +125,16 @@ display. While it receives the flag the display:
 - refuses local settings writes and shows its settings page read-only, saying the relay's administrator manages it;
 - reports an empty local-field mask in later `Hello` messages.
 
-An empty mask with a fingerprint matching the relay's offer is the adoption evidence. A check-in without the flag,
-for example after the relay is decommissioned, unlocks the page; local values set from then on take precedence again.
+An empty mask with a fingerprint matching the relay's offer is the adoption evidence. The display remembers the
+lock across reboots and missed check-ins. An accepted `Welcome` without the flag, including one without a settings
+offer, unlocks the page. Local values set from then on take precedence again.
 The relay sends the flag only to displays with feature 128; a managed relay treats older displays as incompatible
-and offers them firmware over BLE first. `hopaganda_proto::link` reserves `Features::MANAGED` and `WELCOME_MANAGED`.
-The codec refuses flag 4 until relay and display adopt it together, with new vectors. In managed mode the record's
+and offers them firmware over BLE first. In managed mode the record's
 Wi-Fi list is the relay's own WPA-Personal profiles, and its hostname is the name Politburo assigned. The
 green-button visit stays a normal BLE check-in. [Decisions](https://github.com/sjm42/hopaganda-politburo/blob/master/docs/decisions.md)
 [Politburo settings design](https://github.com/sjm42/hopaganda-politburo/blob/master/docs/service.md#managed-settings-and-check-in-cadence)
+
+### Exchanging settings
 
 `Hello` ends with the SHA-256 of the relay record the display holds, if any, and a bit set of its local fields, bit
 *n* for record tag *n*. The relay answers with the fingerprint of the record it wants the display to hold, and
@@ -145,8 +149,8 @@ maintenance after this check-in instead of sleeping. The relay sends each once a
 misses the answer does not get it again. The display takes the settings and content of the visit first. Woken by its
 check-in button it shows its maintenance access screen; on a timer it keeps its content on the panel.
 
-The relay sends the admin token only as a salted PBKDF2-HMAC-SHA256 hash, and no token when it has none: the display
-then keeps its own. A display stores its own token as such a hash too.
+The relay sends the admin token only as a salted PBKDF2-HMAC-SHA256 hash and omits it when unset. A standalone
+display can keep its own token, also stored as a hash. A managed display clears any local token with its other overrides.
 
 ### Settings record
 
@@ -251,8 +255,8 @@ the value, strings as a byte count then UTF-8. Every message starts with the lin
 
 A frame state is a revision (positive u64) followed by the 32-byte SHA-256 fingerprint from the
 [frame contract](rendering.md). Features: 1 battery, 2 buttons, 4 buzzer, 8 LED, 16 partial refresh, 32 local time
-(accepts the UTC offset in `Welcome`), 64 settings (takes the relay's settings record), 128 managed (draft:
-honours the managed settings flag). Start reasons:
+(accepts the UTC offset in `Welcome`), 64 settings (takes the relay's settings record), 128 managed (honours the
+managed settings flag, announced with 64). Start reasons:
 0 power-up, 1 reset, 2 abnormal reset, 3 timer, 4 button, 5 maintenance (a check-in while the display's maintenance
 mode runs). The relay signal is the RSSI the display measured on this
 connection before sending `Hello`, a single two's-complement byte; the relay adds its own reading of the display, so
@@ -266,7 +270,7 @@ When it is present, settings is written even when absent. A `Hello` without eith
 
 | Response tag | Name | Fields in order |
 |---|---|---|
-| 0 | Welcome | relay ID (6 bytes), status (0 enrolled, 1 known, 2 removed), relay time (option u64 ms since the Unix epoch), UTC offset (option i16 little-endian minutes, −1440 to 1440; only when set, and only to displays with feature 32), settings (option: record fingerprint, 32 bytes, then requests, a byte of flags: 1 drop local values, 2 enter maintenance; only to displays with feature 64, and then the UTC offset is written even when absent) |
+| 0 | Welcome | relay ID (6 bytes), status (0 enrolled, 1 known, 2 removed), relay time (option u64 ms since the Unix epoch), UTC offset (option i16 little-endian minutes, −1440 to 1440; only when set, and only to displays with feature 32), settings (option: record fingerprint, 32 bytes, then a byte of flags: 1 drop local values, 2 enter maintenance, 4 managed; settings only to displays with feature 64, and flag 4 only with feature 128. Write the UTC offset option even when absent if settings follow) |
 | 1 | Rejected | reason (0 malformed, 1 unsupported, 2 unknown display, 3 busy, 4 stale offer) |
 | 2 | Offer | frame state, format (byte, 1–3), width (u16), height (u16), stream bytes (u32, 1–262144) |
 | 3 | Current | none |
@@ -276,7 +280,8 @@ When it is present, settings is written even when absent. A `Hello` without eith
 | 7 | Firmware with build | the tag 6 fields, then the image build (32 bytes) and force (byte, 0 or 1) |
 | 8 | Settings | the [settings record](#settings-record): byte count 0–507, then the bytes |
 
-Reject unknown versions, tags and enum values, overlong strings, zero revisions and trailing bytes.
+Reject unknown versions, tags and enum values, settings flag bits outside 1, 2 and 4, overlong strings, zero
+revisions and trailing bytes.
 
 ## Known limits
 
@@ -296,6 +301,7 @@ Display `aabbccddeeff`, relay `001122334455`.
 | Meaning | Hex bytes |
 |---|---|
 | Hello: E1002, firmware 0.1.0, no build, 800 × 480, six-colour, features 0x0f, timer, nothing else known | `01 00 aa bb cc dd ee ff 05 45 31 30 30 32 05 30 2e 31 2e 30 00 a0 06 e0 03 03 0f 03 00 00 00 00 00` |
+| Hello with features 64 and 128, no settings record held and no local fields | `01 00 aa bb cc dd ee ff 05 45 31 30 30 32 05 30 2e 31 2e 30 00 a0 06 e0 03 03 c0 01 03 00 00 00 00 00 01 00 00` |
 | Same with build 32 × `5a`, button, 3700 mV, charging, relay at −61 dBm, stored and applied revision 4, fingerprint 32 × `11` | `… 30 2e 31 2e 30 01 5a…5a a0 06 e0 03 03 0f 04 01 f4 1c 01 01 01 c3 01 04 11…11 01 04 11…11` |
 | Welcome, enrolled, relay clock unset | `01 00 00 11 22 33 44 55 00 00` |
 | Welcome, known, relay time 1765000000123 ms | `01 00 00 11 22 33 44 55 01 01 fb e4 ca 91 af 33` |
@@ -307,6 +313,8 @@ Display `aabbccddeeff`, relay `001122334455`.
 | The first Hello in maintenance (start 5), no settings, page at 192.0.2.17 | first Hello with start `05`, then `00 01 c0 00 02 11` |
 | Welcome, known, relay clock unset, no offset, settings 32 × `33`, drop local values | `01 00 00 11 22 33 44 55 01 00 00 01 33…33 01` |
 | The same, asking the display to enter maintenance as well | `01 00 00 11 22 33 44 55 01 00 00 01 33…33 03` |
+| Welcome, known, relay clock unset, no offset, settings 32 × `33`, managed | `01 00 00 11 22 33 44 55 01 00 00 01 33…33 04` |
+| The same with the one-time drop-local request as well | `01 00 00 11 22 33 44 55 01 00 00 01 33…33 05` |
 | Settings request | `01 06` |
 | Settings response: status line (tag 9) off | `01 08 03 09 01 00` |
 | Settings record: hostname `lobby`, USB check-in 300 s, status line off | `01 05 6c 6f 62 62 79 05 02 ac 02 09 01 00` |

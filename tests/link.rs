@@ -588,6 +588,7 @@ fn settings_messages_round_trip() {
             fingerprint: [0x33; 32],
             reset_local: true,
             maintenance: false,
+            managed: false,
         }),
     };
     let bytes = hex(&format!(
@@ -606,6 +607,7 @@ fn settings_messages_round_trip() {
             fingerprint: [0x33; 32],
             reset_local: true,
             maintenance: true,
+            managed: false,
         }),
     };
     let mut flagged = bytes.clone();
@@ -613,7 +615,7 @@ fn settings_messages_round_trip() {
     assert_eq!(decode_response(&flagged), Ok(both));
     assert_eq!(encode_response(&both).unwrap(), flagged);
     let mut bad = bytes.clone();
-    *bad.last_mut().unwrap() = 4;
+    *bad.last_mut().unwrap() = 0x0d;
     assert_eq!(decode_response(&bad), Err(Error::InvalidTag));
     assert_eq!(decode_response(&bytes[..bytes.len() - 1]), Err(Error::Truncated));
 
@@ -629,4 +631,44 @@ fn settings_messages_round_trip() {
     assert_eq!(decode_response(&hex("01 08 fc 03")), Err(Error::TooLarge));
     assert_eq!(encode_response(&Response::Settings(&[0; 508])), Err(Error::TooLarge));
     assert!(encode_response(&Response::Settings(&[0; 507])).is_ok());
+}
+
+#[test]
+fn managed_settings_vectors() {
+    let advertised = Hello {
+        features: Features(Features::SETTINGS | Features::MANAGED),
+        settings: Some(SettingsState {
+            fingerprint: None,
+            local: 0,
+        }),
+        ..minimal()
+    };
+    // Feature mask 192 is the varint c0 01. Settings present, no record held, no local fields.
+    let hello = hex(concat!(
+        "01 00 aa bb cc dd ee ff 05 45 31 30 30 32 05 30 2e 31 2e 30 00 a0 06 e0 03 03 ",
+        "c0 01 03 00 00 00 00 00 01 00 00"
+    ));
+    assert_eq!(decode_request(&hello), Ok(Request::Hello(advertised)));
+    assert_eq!(encode_request(&Request::Hello(advertised)).unwrap(), hello);
+
+    for (flags, reset_local, maintenance) in [("04", false, false), ("05", true, false), ("07", true, true)] {
+        let bytes = hex(&format!(
+            "01 00 00 11 22 33 44 55 01 00 00 01 {} {flags}",
+            ["33"; 32].join(" ")
+        ));
+        let welcome = Response::Welcome {
+            relay: RELAY,
+            status: Status::Known,
+            utc_ms: None,
+            utc_offset_min: None,
+            settings: Some(SettingsOffer {
+                fingerprint: [0x33; 32],
+                reset_local,
+                maintenance,
+                managed: true,
+            }),
+        };
+        assert_eq!(decode_response(&bytes), Ok(welcome));
+        assert_eq!(encode_response(&welcome).unwrap(), bytes);
+    }
 }

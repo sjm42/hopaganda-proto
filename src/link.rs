@@ -123,8 +123,8 @@ pub struct SettingsState {
     pub local: u32,
 }
 
-/// The relay's settings for a display, named in `Welcome`, and what the operator asked of it once. The requests are
-/// one byte of flags: 1 drop local values, 2 enter maintenance; other bits are refused.
+/// The relay's settings for a display, named in `Welcome`, and its settings flags. Values 1 and 2 are one-time
+/// requests. Value 4 declares managed settings at every check-in. Other bits are refused.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SettingsOffer {
     /// The SHA-256 of the encoded record this display should hold.
@@ -133,12 +133,13 @@ pub struct SettingsOffer {
     pub reset_local: bool,
     /// The operator asked this display to enter maintenance after this check-in instead of sleeping.
     pub maintenance: bool,
+    /// The relay manages the display's settings. Drop and lock all local values while this flag is set.
+    pub managed: bool,
 }
 
 const RESET_LOCAL: u8 = 1;
 const ENTER_MAINTENANCE: u8 = 2;
-/// Planned `Welcome` settings flag for displays with [`Features::MANAGED`]: the relay is managed, so the display
-/// drops and locks its local values. Reserved here; the codec refuses it until relay and display adopt it together.
+/// `Welcome` settings flag for displays with [`Features::MANAGED`]: drop and lock local settings.
 pub const WELCOME_MANAGED: u8 = 4;
 
 /// A display's power source and charging state, as its charger reports it.
@@ -183,8 +184,7 @@ impl Features {
     /// Takes settings from the relay: `Welcome` may name them, and the display may ask with `Settings`. The relay
     /// names them to no other display.
     pub const SETTINGS: u32 = 64;
-    /// Planned with managed relays: the display honours the managed settings flag ([`WELCOME_MANAGED`]). Not yet
-    /// announced by any firmware.
+    /// The display honours the managed settings flag ([`WELCOME_MANAGED`]). Announced together with [`Self::SETTINGS`].
     pub const MANAGED: u32 = 128;
 
     pub fn has(self, feature: u32) -> bool {
@@ -462,7 +462,8 @@ pub fn encode_response(response: &Response<'_>) -> Result<Vec<u8>, Error> {
                 emit(&[1]);
                 emit(&offer.fingerprint);
                 let flags = if offer.reset_local { RESET_LOCAL } else { 0 }
-                    | if offer.maintenance { ENTER_MAINTENANCE } else { 0 };
+                    | if offer.maintenance { ENTER_MAINTENANCE } else { 0 }
+                    | if offer.managed { WELCOME_MANAGED } else { 0 };
                 emit(&[flags]);
             }
         }
@@ -751,13 +752,14 @@ pub fn decode_response(bytes: &[u8]) -> Result<Response<'_>, Error> {
                 let (fingerprint, rest) = r.0.split_first_chunk().ok_or(Error::Truncated)?;
                 r.0 = rest;
                 let flags = r.byte()?;
-                if flags & !(RESET_LOCAL | ENTER_MAINTENANCE) != 0 {
+                if flags & !(RESET_LOCAL | ENTER_MAINTENANCE | WELCOME_MANAGED) != 0 {
                     return Err(Error::InvalidTag);
                 }
                 Some(SettingsOffer {
                     fingerprint: *fingerprint,
                     reset_local: flags & RESET_LOCAL != 0,
                     maintenance: flags & ENTER_MAINTENANCE != 0,
+                    managed: flags & WELCOME_MANAGED != 0,
                 })
             } else {
                 None

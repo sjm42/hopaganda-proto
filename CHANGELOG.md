@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Enable the BLE managed settings flag (4) and feature (128), with wire vectors. Relays must gate the flag on
+  the display capability because older displays refuse it. Rust callers constructing `SettingsOffer` supply
+  its new `managed` field.
+
 - Share the relay POSIX time-zone validator and refuse NUL bytes in managed Wi-Fi CA text. Invalid time zones and
   CA text that older protocol builds accepted are now refused during import and config validation.
 - Validate the size of completed display settings on BLE, including inherited defaults. A sparse config whose
@@ -12,8 +16,7 @@
 - Draft managed-mode contracts, additive only: `hopaganda_proto::managed` (feature `json`) types and validation for
   the device HTTPS bodies and the managed MQTT payloads, `DeviceId` as a JSON string, `state::next_revision` and
   `state::stream`. Managed relays take their hostname, NTP server, OLED timeout, relay image and display firmware
-  package from Politburo, fetched over device HTTPS. Link reserves `Features::MANAGED` (128) and `WELCOME_MANAGED`
-  (4); the codec still refuses the flag. `managed::Availability` encodes the bare `online`/`offline` availability
+  package from Politburo, fetched over device HTTPS. `managed::Availability` encodes the bare `online`/`offline` availability
   payload; the MQTT guide gives its bytes, the Last Will and how to read retained availability.
   New guide [device HTTPS interface](docs/device-api.md); managed sections of the MQTT, link and enrollment guides.
 
