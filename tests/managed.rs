@@ -136,8 +136,20 @@ fn config_limits() {
     assert_eq!(refused::<RelayConfig>(&short_pass), Error::InvalidSetting);
     let interval = CONFIG.replace(r#""heartbeat_s":60"#, r#""heartbeat_s":5"#);
     assert_eq!(refused::<RelayConfig>(&interval), Error::InvalidSetting);
-    let dotted = CONFIG.replace(r#""hostname":"relay-lobby""#, r#""hostname":"relay.lobby""#);
-    assert_eq!(refused::<RelayConfig>(&dotted), Error::InvalidSetting);
+    let expanded = CONFIG.replace("relay-lobby", "relay_1.lobby");
+    assert_eq!(
+        managed::decode::<RelayConfig>(expanded.as_bytes())
+            .unwrap()
+            .relay_settings
+            .hostname,
+        "relay_1.lobby"
+    );
+    for name in [".relay", "relay.", "relay..lobby", "relay/lobby"] {
+        assert_eq!(
+            refused::<RelayConfig>(&CONFIG.replace("relay-lobby", name)),
+            Error::InvalidSetting
+        );
+    }
     let oled = CONFIG.replace(r#""oled_timeout_s":120"#, r#""oled_timeout_s":86401"#);
     assert_eq!(refused::<RelayConfig>(&oled), Error::InvalidSetting);
     let huge = CONFIG.replace(r#""bytes":1835008"#, r#""bytes":8388609"#);
@@ -146,6 +158,29 @@ fn config_limits() {
     assert_eq!(refused::<RelayConfig>(&slot), Error::InvalidSetting);
     let short = CONFIG.replace("b0f00a08", "b0f00a0");
     assert_eq!(refused::<RelayConfig>(&short), Error::InvalidJson);
+}
+
+#[test]
+fn display_names_follow_the_shared_hostname_rule() {
+    let name = "North_2.lobby";
+    round_trip::<PairingRequest>(&PAIRING.replace("cafe", name));
+    round_trip::<RelayDisplays>(&DISPLAYS.replace("lobby", name));
+    let enrollment = round_trip::<EnrollmentRequest>(&ENROLLMENT.replace("lobby", name));
+    assert_eq!(enrollment.import.displays[0].name, name);
+    for bad in [".lobby", "lobby.", "north..lobby"] {
+        assert_eq!(
+            refused::<PairingRequest>(&PAIRING.replace("cafe", bad)),
+            Error::InvalidSetting
+        );
+        assert_eq!(
+            refused::<RelayDisplays>(&DISPLAYS.replace("lobby", bad)),
+            Error::InvalidSetting
+        );
+        assert_eq!(
+            refused::<EnrollmentRequest>(&ENROLLMENT.replace("lobby", bad)),
+            Error::InvalidSetting
+        );
+    }
 }
 
 #[test]

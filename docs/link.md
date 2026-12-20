@@ -158,7 +158,7 @@ response fits one link message.
 | Tag | Field | Value |
 |---|---|---|
 | 0 | Wi-Fi networks | count (0–3), then per network SSID (string 1–32) and password (string 8–63) |
-| 1 | hostname | the bytes of a hostname: 1–31 letters, digits and inner hyphens |
+| 1 | hostname | up to 31 ASCII letters, digits, hyphens, underscores and dots. Empty uses the device default |
 | 2 | admin token | salt (16 bytes), iterations (varint 1000–100000), PBKDF2-HMAC-SHA256 (32 bytes) |
 | 3 | power mode | byte: 0 auto, 1 battery, 2 USB |
 | 4, 5 | battery, USB check-in | varint seconds, 10–86400 |
@@ -169,6 +169,10 @@ response fits one link message.
 | 10 | maintenance idle timeout | varint seconds, 60–86400 |
 | 11 | stay awake | byte 0 or 1 |
 | 12 | sounds | byte 0 or 1 |
+
+A name may contain single dots between labels. Leading, trailing and consecutive dots are refused. A dot makes
+the name a domain name. Underscores are outside DNS hostname syntax, and some DHCP servers ignore such names.
+[DNS hostname syntax](https://www.rfc-editor.org/rfc/rfc1123.html#section-2.1)
 
 Defaults: no networks, battery 1800 s, USB 60 s, jitter 120 s, minimum redraw 1800 s, hour 3, status line on, idle
 900 s, stay awake off, sounds on, power mode auto. A relay sends every field but the hostname, which comes from the

@@ -102,10 +102,10 @@ fn malformed_records_are_rejected() {
     // Booleans are 0 or 1; power modes 0–2.
     assert_eq!(decode("09 01 02"), Err(Error::InvalidTag));
     assert_eq!(decode("03 01 03"), Err(Error::InvalidTag));
-    // Values outside their limits: a 5 s check-in, hour 24, a hostname with a dot, four profiles, 100 rounds.
+    // Values outside their limits: a 5 s check-in, hour 24, four profiles, 100 rounds.
     assert_eq!(decode("05 01 05"), Err(Error::InvalidSetting));
     assert_eq!(decode("08 01 18"), Err(Error::InvalidSetting));
-    assert_eq!(decode("01 03 61 2e 62"), Err(Error::InvalidSetting));
+    assert_eq!(decode("01 03 61 2e 62").unwrap().hostname.as_deref(), Some("a.b"));
     assert_eq!(decode("00 01 04"), Err(Error::InvalidSetting));
     let few_rounds = format!("02 31 {} 64 {}", ["aa"; 16].join(" "), ["bb"; 32].join(" "));
     assert_eq!(decode(&few_rounds), Err(Error::InvalidSetting));
@@ -129,6 +129,41 @@ fn malformed_records_are_rejected() {
         DisplaySettings::decode(&vec![0; MAX_SETTINGS_BYTES + 1]),
         Err(Error::TooLarge)
     );
+}
+
+#[test]
+fn hostname_labels_round_trip_within_the_byte_limit() {
+    use hopaganda_proto::settings::{MAX_HOSTNAME_BYTES, valid_hostname};
+
+    let longest = "x".repeat(MAX_HOSTNAME_BYTES);
+    for name in ["", "East_2.sign-4", "A", longest.as_str()] {
+        assert!(valid_hostname(name), "{name:?}");
+        let settings = DisplaySettings {
+            hostname: Some(name.into()),
+            ..Default::default()
+        };
+        assert_eq!(DisplaySettings::decode(&settings.encode().unwrap()).unwrap(), settings);
+    }
+    let long = "x".repeat(MAX_HOSTNAME_BYTES + 1);
+    for name in [
+        ".lobby",
+        "lobby.",
+        "a..b",
+        ".",
+        "a/b",
+        "a:b",
+        "a b",
+        "a\0b",
+        "é",
+        long.as_str(),
+    ] {
+        assert!(!valid_hostname(name), "{name:?}");
+        let settings = DisplaySettings {
+            hostname: Some(name.into()),
+            ..Default::default()
+        };
+        assert_eq!(settings.encode(), Err(Error::InvalidSetting));
+    }
 }
 
 #[test]

@@ -62,6 +62,11 @@ check](device-api.md#revision-check) fences a relay that is ahead.
 
 ### Relay settings and display records
 
+Relay hostnames and approved display names share the [settings hostname rule](link.md#settings-record).
+Empty names use the device default. A dot makes the name a domain name. Underscores are outside DNS hostname
+syntax and some DHCP servers ignore names containing them. Roll out compatible relay and display firmware
+before assigning names with dots or underscores.
+
 `relay_settings` holds what Politburo owns on the relay: the time zone (POSIX TZ, empty for UTC), hostname and NTP
 server (empty for the relay's defaults), OLED timeout, heartbeat and telemetry intervals, one to three infrastructure
 Wi-Fi profiles, the relay admin token hash, the display firmware package to offer and the relay image to run. The first

@@ -69,6 +69,10 @@ and unlocks local authoring. It does not tell Politburo; the despot revokes or r
 | Recovery AP | Network repair, archive restore and relay OTA by URL only |
 | Factory reset with the USER button | Allowed |
 
+Imported relay hostnames and display names follow the [settings hostname rule](link.md#settings-record), as do
+names submitted with new display pairings. Empty names use the device default. A dot makes the name a domain
+name. Underscores are outside DNS hostname syntax, and some DHCP servers ignore names containing them.
+
 **Restore.** An archive restores the mode and credentials it contains. A restored managed relay starts Managed
 offline and makes the revision check before it acts on retained payloads. Restoring a standalone archive returns
 the relay to standalone: local administrators with the admin token and physical access are trusted, and the despot

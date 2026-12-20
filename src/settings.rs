@@ -88,9 +88,15 @@ pub fn valid_token(token: &str) -> bool {
     TOKEN_BYTES.contains(&token.len()) && token.bytes().all(|b| b.is_ascii_graphic())
 }
 
-/// Letters, digits and hyphens, at most 31 bytes. Empty means the device's own default name.
+/// Up to 31 ASCII letters, digits, hyphens, underscores and dots. Dots separate nonempty labels.
+/// Empty means the device's own default name. A dot makes the name a domain name. Underscores are
+/// outside DNS hostname syntax, and some DHCP servers ignore names containing them.
 pub fn valid_hostname(name: &str) -> bool {
-    name.len() <= MAX_HOSTNAME_BYTES && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+    name.len() <= MAX_HOSTNAME_BYTES
+        && !name.starts_with('.')
+        && !name.ends_with('.')
+        && !name.contains("..")
+        && name.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
 }
 
 /// One setting, with its link tag as the discriminant. [`Field::bit`] marks it in a field mask.
