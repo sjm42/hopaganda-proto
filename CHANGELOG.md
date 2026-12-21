@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.6.0 (2026-12-21)
 
 - `settings::ZONES`: the 488 tz database zone names under the continent and ocean areas, canonical and backward
   links, each with its POSIX TZ rule, from tzdata 2026f (`settings::TZDATA`). `zone_rule` resolves a name, ignoring
