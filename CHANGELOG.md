@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- `settings::ZONES`: the 488 tz database zone names under the continent and ocean areas, canonical and backward
+  links, each with its POSIX TZ rule, from tzdata 2026f (`settings::TZDATA`). `zone_rule` resolves a name, ignoring
+  case and surrounding space, or a city alone such as `Tallinn`; `zone_names` lists the zones that follow a rule.
+  Every rule passes `valid_time_zone`. The wire still carries rules only.
+- `settings::zones_script`: the browser list the relay and Politburo serve as `zones.js`. It fills each
+  `<datalist data-zones>` with the names and writes the cities that share a field's rule into its
+  `data-zone-hint` element.
+- `cargo run --example zones -- /usr/share/zoneinfo > src/settings/zones.rs` regenerates the table from a newer
+  tz database.
+
 ## 1.5.0 (2026-12-21)
 
 - Remote display pairing. `relay/R/command` carries `RelayCommand` from Politburo, not retained, with a request

@@ -73,8 +73,10 @@ before assigning names with dots or underscores.
 `relay_settings` holds what Politburo owns on the relay: the time zone (POSIX TZ, empty for UTC), hostname and NTP
 server (empty for the relay's defaults), OLED timeout, heartbeat and telemetry intervals, one to three infrastructure
 Wi-Fi profiles, the relay admin token hash, the display firmware package to offer and the relay image to run. The first
-network join, the device URL and diagnostics stay local. Time zones use the shared POSIX grammar, including the relay's daylight-saving rules. A zoneinfo
-name such as `Europe/Helsinki` is refused. Empty selects UTC. Wi-Fi CA text cannot contain NUL bytes.
+network join, the device URL and diagnostics stay local. Time zones use the shared POSIX grammar, including the
+relay's daylight-saving rules. A zoneinfo name such as `Europe/Helsinki` is refused on the wire: the relay's web page
+and Politburo translate names from the shared `settings::ZONES` table, generated from tzdata, to their rules before
+saving. Empty selects UTC. Wi-Fi CA text cannot contain NUL bytes.
 
 Politburo's Wi-Fi changes are staged: the relay keeps its last working set, reverts when the broker cannot be reached
 with the new one within 10 minutes, and reports `"wifi":"reverted"`. A local emergency repair through the recovery AP

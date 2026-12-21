@@ -16,7 +16,9 @@ use crate::{
 };
 
 mod time_zone;
-pub use time_zone::valid_time_zone;
+mod zones;
+pub use time_zone::{valid_time_zone, zone_names, zone_rule, zones_script};
+pub use zones::{TZDATA, ZONES};
 
 pub const MAX_PROFILES: usize = 3;
 pub const MAX_SSID_BYTES: usize = 32;
