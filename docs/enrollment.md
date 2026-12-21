@@ -129,7 +129,8 @@ with passkey entry. The display shows a six-digit code and the operator types it
 The relay records the factory ID, model, physical dimensions, pixel format and palette, power capabilities and
 firmware version. In standalone mode the local operator completes enrollment. In managed mode the relay submits the
 pending association to Politburo over device HTTPS, as it did its own enrollment, before granting managed content
-and settings. Bind the approval to that relay and pairing attempt. Keep the pending decision distinct from a
+and settings. The despot can instead type the display's code in Politburo, which opens the relay's window with a
+[`pair` command](mqtt.md#commands); the typed code is then the approval, and the submission names the command. Bind the approval to that relay and pairing attempt. Keep the pending decision distinct from a
 transport failure. A sign belongs to one relay and can change relays through physical reassociation.
 
 ## Removal and return

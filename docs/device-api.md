@@ -93,6 +93,15 @@ pairing at the display's next check-in.
 {"display":"1a2b3c4d5e70","model":"E1002","firmware":"1.2.0","name":"cafe"}
 ```
 
+A display that enrolled in a window opened by a Politburo `pair` command carries that command's request. Politburo
+approves it at once when the request is its own, still open and for this relay, so pairing from Politburo needs no
+second step. Any other request number leaves the entry pending. A relay that restarts before submitting loses the
+link, and the entry waits for approval as one paired locally does.
+
+```json
+{"display":"1a2b3c4d5e70","model":"E1002","firmware":"1.2.0","name":"cafe","request":17}
+```
+
 ```json
 {"state":"approved"}
 ```

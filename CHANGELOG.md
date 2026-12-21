@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.5.0 (2026-12-21)
+
+- Remote display pairing. `relay/R/command` carries `RelayCommand` from Politburo, not retained, with a request
+  number and an expiry at most five minutes after issue. `Command::Pair` opens the relay's pairing window with the
+  display's passkey, `Command::CancelPair` closes it. `PairingCode` hides the passkey in `Debug` output.
+- `relay/R/command/reported` carries `CommandReport`: opened, failed, enrolled, closed, expired, cancelled or refused
+  with a reason.
+- `PairingRequest.request` names the command whose window the display enrolled in, so Politburo can approve it.
+- `RelayStatus.features` lists optional managed features; `FEATURE_REMOTE_PAIRING` is `remote-pairing`.
+  `RelayStatus` and `PairingRequest` refuse unknown fields, so update Politburo before relays that send them. Rust
+  callers constructing either struct supply the new fields.
+
 ## 1.4.0 (2026-12-21)
 
 - `RelayStatus.address`: the relay's IPv4 address on its Wi-Fi network, optional. `RelayStatus` refuses unknown

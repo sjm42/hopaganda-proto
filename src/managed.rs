@@ -33,6 +33,10 @@ pub const ENROLLMENT_WINDOW_S: u64 = 15 * 60;
 pub const PENDING_EXPIRY_S: u64 = 15 * 60;
 /// The capability a relay announces when it implements this contract.
 pub const CAPABILITY: &str = "managed-v1";
+/// The [`RelayStatus::features`] entry of a relay that takes [`Command::Pair`] on `relay/R/command`.
+pub const FEATURE_REMOTE_PAIRING: &str = "remote-pairing";
+/// Longest time between issuing a [`RelayCommand`] and its expiry.
+pub const MAX_COMMAND_TTL_MS: u64 = 5 * 60 * 1000;
 /// Reporting interval limits for relay status and telemetry.
 pub const HEARTBEAT_S: core::ops::RangeInclusive<u32> = 10..=3600;
 pub const TELEMETRY_S: core::ops::RangeInclusive<u32> = 60..=86_400;
@@ -46,6 +50,7 @@ const MAX_CA_BYTES: usize = 8192;
 const MAX_MODEL: usize = 16;
 const MAX_FIRMWARE: usize = 32;
 const MAX_CAPABILITIES: usize = 8;
+const MAX_FEATURES: usize = 8;
 const MAX_ERROR_TEXT: usize = 64;
 
 /// A record that checks its own limits.
@@ -469,6 +474,9 @@ pub struct PairingRequest {
     /// The name set on the relay, if any.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub name: String,
+    /// The [`RelayCommand`] whose pairing window this display enrolled in, absent for a window opened on the relay.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request: Option<u64>,
 }
 
 impl Validate for PairingRequest {
@@ -477,7 +485,8 @@ impl Validate for PairingRequest {
             label(&self.model, MAX_MODEL)
                 && label(&self.firmware, MAX_FIRMWARE)
                 && self.build.as_deref().is_none_or(|b| label(b, MAX_FIRMWARE))
-                && valid_hostname(&self.name),
+                && valid_hostname(&self.name)
+                && self.request != Some(0),
         )
     }
 }
@@ -856,6 +865,15 @@ pub struct RelayStatus {
     pub heap_min: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub psram_free: Option<u32>,
+    /// Optional managed features the relay implements, such as [`FEATURE_REMOTE_PAIRING`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub features: Vec<String>,
+}
+
+impl RelayStatus {
+    pub fn supports(&self, feature: &str) -> bool {
+        self.features.iter().any(|f| f == feature)
+    }
 }
 
 impl Validate for RelayStatus {
@@ -865,7 +883,9 @@ impl Validate for RelayStatus {
             label(&self.model, MAX_MODEL)
                 && label(&self.firmware, MAX_FIRMWARE)
                 && self.build.as_deref().is_none_or(|b| label(b, MAX_FIRMWARE))
-                && self.displays as usize <= MAX_DISPLAYS,
+                && self.displays as usize <= MAX_DISPLAYS
+                && self.features.len() <= MAX_FEATURES
+                && self.features.iter().all(|f| label(f, 32)),
         )?;
         self.content_revision.into_iter().try_for_each(revision)
     }
@@ -994,5 +1014,146 @@ impl Validate for DisplayStatus {
             .into_iter()
             .flatten()
             .try_for_each(revision)
+    }
+}
+
+/// A display's six-digit passkey. `Debug` hides it, so a logged command never shows a live code.
+#[derive(Clone, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct PairingCode(String);
+
+impl PairingCode {
+    pub fn new(code: &str) -> Result<Self, Error> {
+        let code = Self(code.into());
+        check(code.valid())?;
+        Ok(code)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    pub fn valid(&self) -> bool {
+        self.0.len() == CODE_DIGITS && self.0.bytes().all(|b| b.is_ascii_digit())
+    }
+}
+
+impl fmt::Debug for PairingCode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("PairingCode(..)")
+    }
+}
+
+/// A one-time operation in a [`RelayCommand`].
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Command {
+    /// Open the relay's pairing window for one display with the passkey it shows. A display that enrolls in it is
+    /// submitted with this command's request, and Politburo approves it.
+    Pair { code: PairingCode },
+    /// Close the window this command's request opened, if it is still open.
+    CancelPair,
+}
+
+/// `relay/R/command`, not retained, from Politburo: a one-time operation. The relay drops one that names another
+/// relay, has expired by its clock, or repeats a request it has already seen, and reports the rest on
+/// `relay/R/command/reported`.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RelayCommand {
+    pub v: u8,
+    pub relay: DeviceId,
+    /// Politburo's request number, unique per relay. A cancel carries the request it cancels.
+    pub request: u64,
+    pub issued_ms: u64,
+    /// After this Unix millisecond the relay refuses the command unacted.
+    pub expires_ms: u64,
+    pub op: Command,
+}
+
+impl Validate for RelayCommand {
+    fn validate(&self) -> Result<(), Error> {
+        version(self.v)?;
+        check(
+            self.request != 0
+                && self.expires_ms > self.issued_ms
+                && self.expires_ms - self.issued_ms <= MAX_COMMAND_TTL_MS
+                && match &self.op {
+                    Command::Pair { code } => code.valid(),
+                    Command::CancelPair => true,
+                },
+        )
+    }
+}
+
+/// Where a command's pairing window stands.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CommandState {
+    /// The window is open and waits for the display.
+    Opened,
+    /// A pairing attempt failed, usually a mistyped code. The window stays open until the third failure.
+    Failed,
+    /// A display paired and introduced itself; the relay submits it with this request.
+    Enrolled,
+    /// The window closed after too many failed pairings.
+    Closed,
+    /// The window timed out without a display.
+    Expired,
+    /// A cancel closed the window.
+    Cancelled,
+    /// The relay did not act on the command.
+    Refused,
+}
+
+/// Why a relay did not act on a command.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CommandRefusal {
+    /// The command arrived after its expiry.
+    Expired,
+    /// The relay's clock is not set, so it cannot check expiry.
+    NoClock,
+    /// The relay already has its maximum number of displays.
+    Full,
+    /// The relay's display records are unreadable and locked.
+    Locked,
+    /// Another pairing window is open.
+    Busy,
+}
+
+/// `relay/R/command/reported`, not retained, from the relay: progress of one command.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CommandReport {
+    pub v: u8,
+    pub relay: DeviceId,
+    pub request: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_ms: Option<u64>,
+    pub state: CommandState,
+    /// Set with [`CommandState::Refused`] only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<CommandRefusal>,
+    /// Failed pairings in this window so far.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub failures: u8,
+    /// The display that enrolled, with [`CommandState::Enrolled`] only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display: Option<DeviceId>,
+}
+
+fn is_zero(n: &u8) -> bool {
+    *n == 0
+}
+
+impl Validate for CommandReport {
+    fn validate(&self) -> Result<(), Error> {
+        version(self.v)?;
+        check(
+            self.request != 0
+                && (self.state == CommandState::Refused) == self.reason.is_some()
+                && (self.state == CommandState::Enrolled) == self.display.is_some(),
+        )
     }
 }

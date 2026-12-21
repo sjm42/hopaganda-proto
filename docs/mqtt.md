@@ -21,7 +21,7 @@ direction-specific permissions below. Each payload has one wire format:
 | Format | Where | Codec |
 |---|---|---|
 | v1 Postcard | `relay/R/set` content, `relay/R/reported` acceptance | `hopaganda_proto` records, [wire specification](protocol.md) |
-| JSON record | `config`, `displays`, `config/reported`, `status`, `display/D/status` | `hopaganda_proto::managed` (feature `json`) |
+| JSON record | `config`, `displays`, `command`, `config/reported`, `command/reported`, `status`, `display/D/status` | `hopaganda_proto::managed` (feature `json`) |
 | Bare ASCII | `relay/R/availability` | `managed::Availability` |
 
 The JSON rules apply to JSON records only: at most 16 KiB, unknown and duplicate fields refused, `"v":1` and the
@@ -37,14 +37,17 @@ content routes in the general table are later work.
 | `relay/R/set` | Politburo | v1 Content, relay target, central revision | 1 | Yes |
 | `relay/R/config` | Politburo | `RelayConfig`: relay settings and display defaults | 1 | Yes |
 | `relay/R/displays` | Politburo | `RelayDisplays`: the complete approved display list with names | 1 | Yes |
+| `relay/R/command` | Politburo | `RelayCommand`: a one-time operation, such as opening a pairing window | 1 | No |
 | `relay/R/reported` | Relay R | v1 Report acknowledging the durable central default | 1 | Yes |
 | `relay/R/config/reported` | Relay R | `ConfigReported`: accepted and refused settings and display revisions, Wi-Fi source | 1 | Yes |
+| `relay/R/command/reported` | Relay R | `CommandReport`: progress of one command | 1 | No |
 | `relay/R/status` | Relay R | `RelayStatus`: mode, versions, uptime, Wi-Fi address, served content revision, firmware package, memory | 1 | Yes |
 | `relay/R/availability` | Relay R and its Last Will | `Availability`: `online` or `offline` | 1 | Yes |
 | `relay/R/display/D/status` | Relay R | `DisplayStatus`: last check-in, settings fingerprints and mask, central content | 1 | Yes |
 
-The broker grants relay R subscribe on its `set`, `config` and `displays` topics and publish on its `reported`,
-`config/reported`, `status`, `availability` and `display/+/status` topics, nothing else. Its client ID and username
+The broker grants relay R subscribe on its `set`, `config`, `displays` and `command` topics and publish on its
+`reported`, `config/reported`, `command/reported`, `status`, `availability` and `display/+/status` topics, nothing
+else. Its client ID and username
 are its ID. Credentials, including Wi-Fi passwords and admin token hashes, may travel on this per-relay,
 TLS-protected and ACL-scoped connection.
 
@@ -119,6 +122,24 @@ Politburo reads availability as advisory presence:
 - `online` proves only a broker session. Delivery and display evidence come from the reports and status records,
   and a revoked or fenced relay stays so whatever its availability says.
 
+### Commands
+
+`relay/R/command` carries one-time operations, never retained, so a relay that is offline never receives a stale
+one. Politburo sends a command only to a relay that is online and lists the matching feature in its status. Each
+command has a request number unique for that relay and an expiry at most five minutes after issue. The relay drops a
+command for another relay or one it has already seen, since QoS 1 may deliver twice. It refuses one that has expired
+or arrives while its clock is unset, and reports the refusal.
+
+`pair` carries the six-digit passkey a display shows and opens the relay's ordinary pairing window with it: one
+display, five minutes, closed after three failed pairings. A display that enrolls in the window is submitted to
+`POST /device/v1/displays/pending` with the command's `request`, and Politburo approves a submission that names its
+own open request. The passkey is never stored, logged or retained by either side, and `Debug` output hides it.
+`cancel_pair` closes the window its request opened. A window opened on the relay itself is not touched.
+
+`relay/R/command/reported` follows the window: `opened`, `failed` with the count so far, `enrolled` with the
+display, `closed` after the last failure, `expired`, `cancelled`, or `refused` with `expired`, `no_clock`, `full`,
+`locked` or `busy`. These reports are progress for the operator; approval rests on the device HTTPS submission.
+
 ### Status
 
 `relay/R/status` and `relay/R/display/D/status` are prior evidence. Each carries the time it was observed, absent
@@ -156,11 +177,32 @@ when newer acceptance or storage reports arrive.
 `relay/R/status`:
 
 ```json
-{"v":1,"relay":"0a1b2c3d4e5f","observed_ms":1797724805000,"mode":"managed","model":"Wio-LR2021","firmware":"1.3.0","uptime_s":86400,"rssi_dbm":-61,"address":"192.0.2.10","content_revision":1797724700000,"displays":2,"display_firmware":{"sha256":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","state":"ready"},"relay_firmware":{"sha256":"60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752","state":"running"},"heap_free":61234,"heap_min":48100,"psram_free":7340032}
+{"v":1,"relay":"0a1b2c3d4e5f","observed_ms":1797724805000,"mode":"managed","model":"Wio-LR2021","firmware":"1.3.0","uptime_s":86400,"rssi_dbm":-61,"address":"192.0.2.10","content_revision":1797724700000,"displays":2,"display_firmware":{"sha256":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","state":"ready"},"relay_firmware":{"sha256":"60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752","state":"running"},"heap_free":61234,"heap_min":48100,"psram_free":7340032,"features":["remote-pairing"]}
+```
+
+`relay/R/command` opening a pairing window, then cancelling it:
+
+```json
+{"v":1,"relay":"0a1b2c3d4e5f","request":17,"issued_ms":1797724900000,"expires_ms":1797724960000,"op":{"pair":{"code":"482915"}}}
+```
+
+```json
+{"v":1,"relay":"0a1b2c3d4e5f","request":17,"issued_ms":1797724920000,"expires_ms":1797724980000,"op":"cancel_pair"}
+```
+
+`relay/R/command/reported`, an enrollment after one failed pairing and a refusal:
+
+```json
+{"v":1,"relay":"0a1b2c3d4e5f","request":17,"observed_ms":1797724930000,"state":"enrolled","failures":1,"display":"1a2b3c4d5e70"}
+```
+
+```json
+{"v":1,"relay":"0a1b2c3d4e5f","request":17,"observed_ms":1797724901000,"state":"refused","reason":"busy"}
 ```
 
 `address` is the relay's IPv4 address on its own Wi-Fi network, for an operator who can reach that network. It is
-omitted without a lease. Politburo may see a different source address through NAT.
+omitted without a lease. Politburo may see a different source address through NAT. `features` lists optional
+managed features; `remote-pairing` means the relay takes `pair` commands.
 
 `relay/R/display/D/status`:
 
@@ -186,7 +228,7 @@ All rows are relative to the root. Desired content and settings travel toward th
 | `display/D/progress` | Accepted, transferred or failed report | 1 | No |
 | `display/D/telemetry` | Check-in and refresh telemetry | 0 | No |
 | `relay/R/config`, `display/D/config` | Versioned settings. The pilot uses the relay route. | 1 | Yes |
-| `relay/R/command` | Authorized one-time management, later | 1 | No |
+| `relay/R/command` | Authorized one-time management: `RelayCommand` in the managed pilot | 1 | No |
 
 Use JSON for standalone status and telemetry. For standalone `reported` and `progress` use the binary Postcard
 Report with the relay-assigned revision. For example, publisher revision 100 accepted as local revision 7 is

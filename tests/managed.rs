@@ -5,8 +5,9 @@
 use hopaganda_proto::{
     Error,
     managed::{
-        self, Availability, ConfigReported, Credentials, Decision, DisplayStatus, EnrollmentReply, EnrollmentRequest,
-        ErrorReply, PairingReply, PairingRequest, RelayConfig, RelayDisplays, RelayStatus, RevisionCheck,
+        self, Availability, Command, CommandRefusal, CommandReport, CommandState, ConfigReported, Credentials,
+        Decision, DisplayStatus, EnrollmentReply, EnrollmentRequest, ErrorReply, FEATURE_REMOTE_PAIRING, PairingCode,
+        PairingReply, PairingRequest, RelayCommand, RelayConfig, RelayDisplays, RelayStatus, RevisionCheck,
         RevisionReply, Validate,
     },
     settings::Profile,
@@ -18,6 +19,8 @@ const ENROLLMENT: &str = r#"{"relay":"0a1b2c3d4e5f","model":"Wio-LR2021","firmwa
 const ENROLLMENT_REPLY: &str = r#"{"state":"pending","expires_ms":1797725700000}"#;
 const CREDENTIALS: &str = r#"{"relay":"0a1b2c3d4e5f","device_token":"vsXM09rh6O_2_QQLEhkgJy41PENKUVhfZm10e4KJkJc","mqtt":{"uri":"mqtts://mqtt.example.net:8883","client_id":"0a1b2c3d4e5f","username":"0a1b2c3d4e5f","password":"-gEIDxYdJCsyOUBHTlVcY2pxeH-GjZSboqmwt77FzNM","root":"hopaganda/v1","ca":"-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"}}"#;
 const PAIRING: &str = r#"{"display":"1a2b3c4d5e70","model":"E1002","firmware":"1.2.0","name":"cafe"}"#;
+const PAIRING_REQUESTED: &str =
+    r#"{"display":"1a2b3c4d5e70","model":"E1002","firmware":"1.2.0","name":"cafe","request":17}"#;
 const PAIRING_REPLY: &str = r#"{"state":"approved"}"#;
 const REVISIONS: &str = r#"{"content":1797724700000,"settings":1797724800000,"displays":null}"#;
 const REVISIONS_REPLY: &str = r#"{"state":"current","server_ms":1797724900000}"#;
@@ -26,8 +29,14 @@ const ERROR: &str = r#"{"error":"enrollment_closed"}"#;
 const CONFIG: &str = r#"{"v":1,"relay":"0a1b2c3d4e5f","revision":1797724800000,"issued_ms":1797724800000,"relay_settings":{"time_zone":"EET-2EEST,M3.5.0/3,M10.5.0/4","hostname":"relay-lobby","ntp":"ntp.example.net","oled_timeout_s":120,"heartbeat_s":60,"telemetry_s":300,"wifi":[{"ssid":"Example-Infra","password":"correct-horse-42"},{"ssid":"Example-Corp","password":"enterprise-pass","username":"relay-0a1b","identity":"anonymous","server_domain":"radius.example.net","ca":"-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"}],"display_firmware":{"sha256":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","bytes":1835008},"relay_firmware":{"sha256":"60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752","bytes":3190880}},"display_defaults":{"power_mode":"auto","checkin_battery_s":3600,"checkin_usb_s":300,"checkin_jitter_s":120}}"#;
 const DISPLAYS: &str = r#"{"v":1,"relay":"0a1b2c3d4e5f","revision":1797724860000,"issued_ms":1797724860000,"displays":[{"display":"1a2b3c4d5e6f","name":"lobby"},{"display":"1a2b3c4d5e70","name":""}]}"#;
 const REPORTED: &str = r#"{"v":1,"relay":"0a1b2c3d4e5f","observed_ms":1797724805000,"settings":{"revision":1797724800000},"displays":{"revision":null,"refused":{"revision":1797724860000,"reason":"invalid"}},"wifi":"central","ssid":"Example-Infra"}"#;
-const STATUS: &str = r#"{"v":1,"relay":"0a1b2c3d4e5f","observed_ms":1797724805000,"mode":"managed","model":"Wio-LR2021","firmware":"1.3.0","uptime_s":86400,"rssi_dbm":-61,"address":"192.0.2.10","content_revision":1797724700000,"displays":2,"display_firmware":{"sha256":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","state":"ready"},"relay_firmware":{"sha256":"60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752","state":"running"},"heap_free":61234,"heap_min":48100,"psram_free":7340032}"#;
+const STATUS: &str = r#"{"v":1,"relay":"0a1b2c3d4e5f","observed_ms":1797724805000,"mode":"managed","model":"Wio-LR2021","firmware":"1.3.0","uptime_s":86400,"rssi_dbm":-61,"address":"192.0.2.10","content_revision":1797724700000,"displays":2,"display_firmware":{"sha256":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","state":"ready"},"relay_firmware":{"sha256":"60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752","state":"running"},"heap_free":61234,"heap_min":48100,"psram_free":7340032,"features":["remote-pairing"]}"#;
 const DISPLAY_STATUS: &str = r#"{"v":1,"relay":"0a1b2c3d4e5f","display":"1a2b3c4d5e6f","observed_ms":1797724810000,"model":"E1002","firmware":"1.2.0","power":"battery","battery_mv":3987,"rssi_dbm":-70,"settings":{"offered":"2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae","held":"2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae","local":0,"managed":true},"content":{"stored":1797724700000,"applied":1797724700000}}"#;
+
+const COMMAND: &str = r#"{"v":1,"relay":"0a1b2c3d4e5f","request":17,"issued_ms":1797724900000,"expires_ms":1797724960000,"op":{"pair":{"code":"482915"}}}"#;
+const CANCEL: &str = r#"{"v":1,"relay":"0a1b2c3d4e5f","request":17,"issued_ms":1797724920000,"expires_ms":1797724980000,"op":"cancel_pair"}"#;
+const COMMAND_REPORT: &str = r#"{"v":1,"relay":"0a1b2c3d4e5f","request":17,"observed_ms":1797724930000,"state":"enrolled","failures":1,"display":"1a2b3c4d5e70"}"#;
+const COMMAND_REFUSED: &str =
+    r#"{"v":1,"relay":"0a1b2c3d4e5f","request":17,"observed_ms":1797724901000,"state":"refused","reason":"busy"}"#;
 
 /// Decode, validate and re-encode to the same bytes.
 fn round_trip<T: Serialize + DeserializeOwned + Validate>(vector: &str) -> T {
@@ -48,6 +57,8 @@ fn device_api_vectors() {
     assert_eq!(reply.state, Decision::Pending);
     round_trip::<Credentials>(CREDENTIALS);
     round_trip::<PairingRequest>(PAIRING);
+    assert_eq!(round_trip::<PairingRequest>(PAIRING_REQUESTED).request, Some(17));
+    refused::<PairingRequest>(&PAIRING_REQUESTED.replace("17", "0"));
     assert_eq!(round_trip::<PairingReply>(PAIRING_REPLY).state, Decision::Approved);
     assert_eq!(round_trip::<RevisionCheck>(REVISIONS).displays, None);
     round_trip::<RevisionReply>(REVISIONS_REPLY);
@@ -64,6 +75,10 @@ fn mqtt_vectors() {
     let older: RelayStatus = managed::decode(STATUS.replace(r#""address":"192.0.2.10","#, "").as_bytes()).unwrap();
     assert_eq!(older.address, None);
     refused::<RelayStatus>(&STATUS.replace("192.0.2.10", "192.0.2.300"));
+    assert!(status.supports(FEATURE_REMOTE_PAIRING));
+    let older: RelayStatus =
+        managed::decode(STATUS.replace(r#","features":["remote-pairing"]"#, "").as_bytes()).unwrap();
+    assert!(older.features.is_empty() && !older.supports(FEATURE_REMOTE_PAIRING));
     let status: DisplayStatus = round_trip(DISPLAY_STATUS);
     assert!(status.settings.adopted());
 }
@@ -295,4 +310,53 @@ fn revisions() {
     assert_eq!(state::stream(Some(7), 7, true), Ok(Stream::Unchanged));
     assert_eq!(state::stream(Some(7), 7, false), Err(Error::RevisionConflict));
     assert_eq!(state::stream(Some(7), 0, true), Err(Error::ZeroRevision));
+}
+
+#[test]
+fn command_vectors() {
+    let command: RelayCommand = round_trip(COMMAND);
+    assert_eq!(
+        command.op,
+        Command::Pair {
+            code: PairingCode::new("482915").unwrap()
+        }
+    );
+    assert_eq!(round_trip::<RelayCommand>(CANCEL).op, Command::CancelPair);
+    let report: CommandReport = round_trip(COMMAND_REPORT);
+    assert_eq!((report.state, report.failures), (CommandState::Enrolled, 1));
+    assert_eq!(
+        round_trip::<CommandReport>(COMMAND_REFUSED).reason,
+        Some(CommandRefusal::Busy)
+    );
+}
+
+#[test]
+fn commands_are_checked() {
+    for code in ["48291", "4829150", "48291a", " 482915"] {
+        assert_eq!(
+            refused::<RelayCommand>(&COMMAND.replace("482915", code)),
+            Error::InvalidSetting,
+            "{code}"
+        );
+        assert!(PairingCode::new(code).is_err());
+    }
+    refused::<RelayCommand>(&COMMAND.replace(r#""request":17"#, r#""request":0"#));
+    // Expiry must follow issue, at most five minutes later.
+    refused::<RelayCommand>(&COMMAND.replace("1797724960000", "1797724900000"));
+    refused::<RelayCommand>(&COMMAND.replace("1797724960000", "1797725200001"));
+    managed::decode::<RelayCommand>(COMMAND.replace("1797724960000", "1797725200000").as_bytes()).unwrap();
+    refused::<RelayCommand>(&COMMAND.replace(r#"{"code":"482915"}"#, r#"{"code":"482915","x":1}"#));
+    refused::<RelayCommand>(&COMMAND.replace(r#"{"pair":{"code":"482915"}}"#, r#""reboot""#));
+    // A refusal needs its reason and an enrollment its display, and neither appears otherwise.
+    refused::<CommandReport>(&COMMAND_REFUSED.replace(r#","reason":"busy""#, ""));
+    refused::<CommandReport>(&COMMAND_REPORT.replace(r#","display":"1a2b3c4d5e70""#, ""));
+    refused::<CommandReport>(&COMMAND_REFUSED.replace("refused", "opened"));
+    refused::<CommandReport>(&COMMAND_REPORT.replace("enrolled", "opened"));
+}
+
+#[test]
+fn debug_hides_pairing_codes() {
+    let command: RelayCommand = managed::decode(COMMAND.as_bytes()).unwrap();
+    let text = format!("{command:?}");
+    assert!(!text.contains("482915") && text.contains("PairingCode(..)"), "{text}");
 }
