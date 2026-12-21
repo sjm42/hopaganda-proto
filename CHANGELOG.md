@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.0 (2026-12-21)
 
 - `RelayStatus.address`: the relay's IPv4 address on its Wi-Fi network, optional. `RelayStatus` refuses unknown
   fields, so update Politburo before relays that send it. Rust callers constructing `RelayStatus` supply the field.
