@@ -10,7 +10,7 @@ Types and validation live in `hopaganda_proto::managed` (feature `json`); the ve
 
 - HTTPS with TLS 1.3 only and HTTP/1.1, on the configured device port, for example 63749. Base path `/device/v1`.
   The relay pins the listener's certificate at enrollment and requires it afterwards.
-- JSON bodies are UTF-8 `application/json`, at most 16 KiB. Unknown and duplicate fields are refused. The backup
+- JSON bodies are UTF-8 `application/json`, at most 16 KiB, or 128 KiB for an enrollment request. Unknown and duplicate fields are refused. The backup
   upload is `application/octet-stream`, at most 256 KiB. Reject an oversized body before reading all of it.
 - Authentication is `Authorization: Bearer <secret>`. A secret is 32 random bytes as 43 unpadded base64url
   characters. The relay generates the **session secret** for one pending enrollment; it authenticates only the
@@ -60,6 +60,9 @@ is closed.
 1. The relay generates the six-digit code and a session secret and shows the code on its page. It sends its ID,
    model, firmware, capabilities (including `managed-v1`), the code, the session secret and its current local values
    for import: display names, Wi-Fi profiles, admin token hashes, time zone, hostname, NTP server and OLED timeout.
+   A bridge adds `remotes`: the [link and details](#remote-relays) of every relay it serves over LoRa, without the
+   details while it has not heard from one since its start. A Politburo from before 2.1.0 answers `invalid` to that;
+   the relay then asks again without them.
 2. Politburo keeps one pending request per relay ID. A repeat with the same session secret gets the same reply. A
    request with a new session secret replaces the pending one, with its new code. A relay ID that is already active
    gets `already_active`; a relay replaced from its archive never enrolls again.
@@ -214,7 +217,7 @@ answers `current`.
 
 | Item | Limit |
 |---|---|
-| JSON body | 16 KiB |
+| JSON body | 16 KiB; enrollment request 128 KiB |
 | Backup archive | 256 KiB |
 | Secret | 43 base64url characters |
 | Confirmation code | 6 digits |

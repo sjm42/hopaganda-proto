@@ -104,8 +104,9 @@ local. Time zones use the shared POSIX grammar, including the relay's daylight-s
 contain NUL bytes.
 
 Politburo's Wi-Fi changes are staged: the relay keeps its last working set, reverts when the broker cannot be reached
-with the new one within 10 minutes, and reports `"wifi":"reverted"`. A local emergency repair through the recovery AP
-reports `"wifi":"override"` until the despot adopts or replaces it.
+with the new one within 10 minutes, and reports `"wifi":"reverted"`. A local override, made on the relay's page or
+through the recovery AP, is on the same trial. It reports `"wifi":"override"` until the despot adopts or replaces it with
+a new settings revision, or what the relay reported before if it was undone.
 
 `display_firmware` and `relay_firmware` name files by SHA-256 and size. Politburo serves them over device HTTPS at
 [`GET /device/v1/firmware/{sha256}`](device-api.md#firmware-packages). The relay checks size and digest. It offers

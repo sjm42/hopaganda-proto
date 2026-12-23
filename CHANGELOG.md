@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.0 (2026-12-23)
+
+- `EnrollmentRequest::remotes`: a bridge names its remote relays, with their settings and displays, when it asks to be
+  enrolled. Such a request may have 128 KiB (`Validate::MAX_BYTES`), enough for 8 remote relays with 64 displays each.
+- `WifiSource::Override` also covers an override made on the relay's own page. It is undone if it does not reach
+  Politburo, as a central set is.
+
 ## 2.0.0 (2026-12-23)
 
 The BLE link and the managed protocol keep version 1: relays and displays with earlier versions go on working.

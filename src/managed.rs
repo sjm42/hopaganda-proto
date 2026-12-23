@@ -17,6 +17,8 @@ use crate::{
 pub const VERSION: u8 = 1;
 /// Largest JSON body or payload, matching the broker's retained-payload limit.
 pub const MAX_BODY_BYTES: usize = 16 * 1024;
+/// Largest [`EnrollmentRequest`]: a bridge names its remote relays with up to [`MAX_DISPLAYS`] displays each.
+pub const MAX_ENROLLMENT_BYTES: usize = 128 * 1024;
 /// Largest relay backup archive accepted by the upload route.
 pub const MAX_ARCHIVE_BYTES: usize = 256 * 1024;
 /// Relay Wi-Fi profiles.
@@ -57,12 +59,15 @@ const MAX_ERROR_TEXT: usize = 64;
 
 /// A record that checks its own limits.
 pub trait Validate {
+    /// The largest JSON text of it that is read or written.
+    const MAX_BYTES: usize = MAX_BODY_BYTES;
+
     fn validate(&self) -> Result<(), Error>;
 }
 
-/// Parse and validate a body or payload of at most [`MAX_BODY_BYTES`].
+/// Parse and validate a body or payload of at most [`Validate::MAX_BYTES`].
 pub fn decode<T: DeserializeOwned + Validate>(bytes: &[u8]) -> Result<T, Error> {
-    if bytes.len() > MAX_BODY_BYTES {
+    if bytes.len() > T::MAX_BYTES {
         return Err(Error::TooLarge);
     }
     let value: T = serde_json::from_slice(bytes).map_err(|_| Error::InvalidJson)?;
@@ -70,11 +75,11 @@ pub fn decode<T: DeserializeOwned + Validate>(bytes: &[u8]) -> Result<T, Error> 
     Ok(value)
 }
 
-/// Validate and serialize, refusing results over [`MAX_BODY_BYTES`].
+/// Validate and serialize, refusing results over [`Validate::MAX_BYTES`].
 pub fn encode<T: Serialize + Validate>(value: &T) -> Result<Vec<u8>, Error> {
     value.validate()?;
     let bytes = serde_json::to_vec(value).map_err(|_| Error::InvalidJson)?;
-    if bytes.len() > MAX_BODY_BYTES {
+    if bytes.len() > T::MAX_BYTES {
         return Err(Error::TooLarge);
     }
     Ok(bytes)
@@ -425,9 +430,14 @@ pub struct EnrollmentRequest {
     pub session: Secret,
     #[serde(default)]
     pub import: Import,
+    /// The relays it serves over LoRa, so the despot approves the whole chain at once.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub remotes: Vec<RemoteOffer>,
 }
 
 impl Validate for EnrollmentRequest {
+    const MAX_BYTES: usize = MAX_ENROLLMENT_BYTES;
+
     fn validate(&self) -> Result<(), Error> {
         check(
             label(&self.model, MAX_MODEL)
@@ -437,8 +447,15 @@ impl Validate for EnrollmentRequest {
                 && self.capabilities.iter().all(|c| label(c, 32))
                 && self.capabilities.iter().any(|c| c == CAPABILITY)
                 && self.code.len() == CODE_DIGITS
-                && self.code.bytes().all(|b| b.is_ascii_digit()),
+                && self.code.bytes().all(|b| b.is_ascii_digit())
+                && self.remotes.len() <= MAX_REMOTES
+                && unique(&self.remotes, |r| r.link.relay)
+                && self.remotes.iter().all(|r| r.link.relay != self.relay),
         )?;
+        self.remotes
+            .iter()
+            .filter_map(|r| r.details.as_ref())
+            .try_for_each(Validate::validate)?;
         self.import.validate()
     }
 }
@@ -663,6 +680,16 @@ impl Validate for RemoteDetails {
         )?;
         self.import.validate()
     }
+}
+
+/// A remote relay in its bridge's [`EnrollmentRequest`].
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RemoteOffer {
+    pub link: RemoteLink,
+    /// Absent while the bridge has not heard from it since its start. It is then enrolled later, as after a new pairing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub details: Option<RemoteDetails>,
 }
 
 /// `POST /device/v1/remotes/enroll`: enroll a relay through its bridge, approved by the bridge's own enrollment.
@@ -960,7 +987,7 @@ pub enum WifiSource {
     Central,
     /// A newer central set could not reach the broker, so the relay went back to its last working set.
     Reverted,
-    /// A local emergency repair through the recovery AP, awaiting the despot.
+    /// A local override by the relay's administrator, awaiting the despot.
     Override,
 }
 

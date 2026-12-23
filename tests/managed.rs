@@ -187,8 +187,41 @@ fn enrollment_limits() {
     assert_eq!(refused::<EnrollmentRequest>(&duplicate), Error::InvalidJson);
     let bad_id = ENROLLMENT.replace("0a1b2c3d4e5f", "0A1B2C3D4E5F");
     assert_eq!(refused::<EnrollmentRequest>(&bad_id), Error::InvalidJson);
-    let big = format!("{}{}", ENROLLMENT, " ".repeat(managed::MAX_BODY_BYTES));
+    let big = format!("{}{}", ENROLLMENT, " ".repeat(managed::MAX_ENROLLMENT_BYTES));
     assert_eq!(refused::<EnrollmentRequest>(&big), Error::TooLarge);
+}
+
+#[test]
+fn a_bridge_enrolls_with_its_remote_relays() {
+    // Without any, the request is what an older Politburo knows.
+    let alone: EnrollmentRequest = managed::decode(ENROLLMENT.as_bytes()).unwrap();
+    assert!(
+        !String::from_utf8(managed::encode(&alone).unwrap())
+            .unwrap()
+            .contains("remotes")
+    );
+
+    let with = |remotes: &str| ENROLLMENT.replacen('{', &format!(r#"{{"remotes":[{remotes}],"#), 1);
+    let link = |relay: &str| format!(r#""link":{{"relay":"{relay}","pairing":"5c0f1e2d3b4a6978"}}"#);
+    let details = |import: &str| format!(r#""details":{{"model":"Wio-LR2021","firmware":"2.0.0","import":{import}}}"#);
+    let heard = format!("{{{},{}}}", link("0a1b2c3d4e60"), details(r#"{"hostname":"pier"}"#));
+    let silent = format!("{{{}}}", link("0a1b2c3d4e61"));
+    let request: EnrollmentRequest = managed::decode(with(&format!("{heard},{silent}")).as_bytes()).unwrap();
+    assert_eq!(request.remotes[0].details.as_ref().unwrap().import.hostname, "pier");
+    assert!(request.remotes[1].details.is_none());
+
+    let wifi = details(r#"{"wifi":[{"ssid":"Fictional","password":"fictional-password"}]}"#);
+    for wrong in [
+        format!("{silent},{silent}"),
+        format!("{{{}}}", link("0a1b2c3d4e5f")),
+        format!("{{{},{wifi}}}", link("0a1b2c3d4e60")),
+    ] {
+        assert_eq!(
+            refused::<EnrollmentRequest>(&with(&wrong)),
+            Error::InvalidSetting,
+            "{wrong}"
+        );
+    }
 }
 
 #[test]

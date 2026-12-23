@@ -58,7 +58,7 @@ and unlocks local authoring. It does not tell Politburo; the despot revokes or r
 | Function | Managed behaviour |
 |---|---|
 | Content editor, REST content writes, standalone MQTT `set`, `set/json`, `set/text` | Refused with a "managed" reason; the relay no longer subscribes to the standalone topics |
-| Relay time zone, hostname, NTP server, OLED timeout, reporting intervals, Wi-Fi profiles, admin token | Read-only, from `relay/R/config`. Exception: emergency Wi-Fi repair through the recovery AP, reported as an override |
+| Relay time zone, hostname, NTP server, OLED timeout, reporting intervals, Wi-Fi profiles, admin token | Read-only, from `relay/R/config`. Exception: a local Wi-Fi override by the relay's administrator, reported as such |
 | Display firmware URL, offer and force | Replaced by the package `relay/R/config` names, fetched from Politburo; no local URL |
 | Display defaults and display names | Read-only, from `relay/R/config` and `relay/R/displays` |
 | Display enrollment window and passkey pairing | Allowed; a new pairing is submitted over device HTTPS and gets no content until approved |
@@ -92,7 +92,8 @@ credentials; keeping the original unit off the network is the operator's respons
    the full observed device fingerprint for optional comparison against a trusted source.
 3. Generate a six-digit confirmation code at the relay. Send it with the factory ID, model, capabilities and
    versions in the enrollment request. Offer the relay's current display names, Wi-Fi profiles and token hashes
-   so the despot can import them as the initial central values.
+   so the despot can import them as the initial central values. A bridge names its
+   [remote relays](#remote-relays-over-lora) with theirs.
    Use a separate high-entropy secret for the pending session. The local
    relay page and the despot's pending row both show the code. The despot compares the displayed code and relay ID
    and clicks **OK** on that row. Keep codes and pending session secrets out of logs.
@@ -106,8 +107,8 @@ credentials; keeping the original unit off the network is the operator's respons
    mode until the transition commits. A change to the candidate certificate aborts the attempt. After management
    starts, changing the trust pin requires deliberate local action. Disable local authoring, local managed settings
    changes and standalone MQTT authoring.
-6. Submit existing BLE associations for Politburo approval over device HTTPS. Retain their local bonds while
-   approval is pending. A pending sign looks like a freshly paired sign with no content. Approved signs can
+6. The despot's approval covers the displays shown with the request, unless the despot unticks that. Submit other
+   BLE associations for Politburo approval over device HTTPS, and retain their local bonds while approval is pending. A pending sign looks like a freshly paired sign with no content. Approved signs can
    receive the current central default and settings. An outage alone does not clear displayed pixels.
 
 Physical recovery permits repairing network reachability and restoring a local relay archive. It does not let the
@@ -125,11 +126,16 @@ A relay can be deployed where there is no network, paired over LoRa with one tha
 deliberate choice at both relays, never a fallback for lost Wi-Fi. One bridge serves up to 8 remote relays, and its own
 BLE displays as before.
 
-- **Enrollment follows the bridge.** Pairing takes the admin token on both relays, and the despot approved the bridge.
+- **Enrollment follows the bridge.** [Pairing](https://github.com/sjm42/hopaganda-relay/blob/master/docs/api.md) takes the
+  bridge's admin token and a code from the remote relay's own screen, and the despot approved the bridge.
   So an enrolled bridge has its remote relays enrolled without further approval: those paired before its own enrollment,
-  and later ones as they are paired. The remote relay is locked like any managed one and holds no credentials.
+  and later ones as they are paired. The bridge's enrollment request names the first with their displays, as each relay
+  tells its bridge about itself once they are paired. The despot sees and approves the whole chain at once. One the
+  bridge has not heard from since its start is named without details and joins later. The remote relay is locked like
+  any managed one and holds no credentials.
 - **Politburo treats it as a relay of its own**, with its own content, settings, displays and commands. It starts with
-  its local settings, its displays pending, and the bridge's site and default content where it has none. Its own
+  its local settings, the displays approved with the chain, any others pending, and the bridge's site and default
+  content where it has none. Its own
   Wi-Fi, if any, stays a local matter. Its backups go over LoRa too. Its firmware does not: it is fetched over that Wi-Fi
   or, without one, over a [Service Wi-Fi](mqtt.md#remote-relays) during a visit.
 - **A relay has one way to Politburo.** One enrolled by itself cannot be paired as a remote relay. A remote relay that
