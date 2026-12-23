@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.1 (2026-12-23)
+
+- Fixed the time zone field in Firefox: it searches and shows only an option's text, which was the POSIX rule, so typing
+  `Helsinki` suggested nothing. The text is now the name. The line under the field also recognises a city alone.
+- A time zone field can name the rule an empty value stands for in `data-zone-default`; without it that is UTC.
+
 ## 1.6.0 (2026-12-21)
 
 - `settings::ZONES`: the 488 tz database zone names under the continent and ocean areas, canonical and backward

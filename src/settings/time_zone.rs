@@ -45,28 +45,33 @@ pub fn zone_names(rule: &str) -> impl Iterator<Item = &'static str> + '_ {
 }
 
 /// The browser side of the zone list, after `TIME_ZONES`. `describeZone(input)` writes the cities whose zones follow
-/// the field's rule, or the rule of the zone it names, into the element its `data-zone-hint` names.
+/// the field's rule, or the rule of the zone or city it names, into the element its `data-zone-hint` names. For an empty
+/// field that is the rule in `data-zone-default`, or UTC.
 const ZONE_SCRIPT: &str = r#"
 function describeZone(input) {
   const hint = document.getElementById(input.dataset.zoneHint);
   if (!hint) return;
   const typed = input.value.trim();
-  const named = TIME_ZONES.find(([name]) => name.toLowerCase() === typed.toLowerCase());
-  const rule = named ? named[1] : typed || "UTC0";
+  const plain = (text) => text.toLowerCase().replaceAll("_", " ");
+  const zone = TIME_ZONES.find(([name]) => plain(name) === plain(typed));
+  const city = zone ? null : TIME_ZONES.find(([name]) => plain(name.split("/").pop()) === plain(typed));
+  const named = zone || city;
+  const rule = named ? named[1] : typed || input.dataset.zoneDefault || "UTC0";
   const cities = [...new Set(TIME_ZONES.filter(([, r]) => r === rule)
     .map(([name]) => name.split("/").pop().replaceAll("_", " ")))].sort();
   const shown = cities.length > 8 ? `${cities.slice(0, 8).join(", ")} and ${cities.length - 8} more` : cities.join(", ");
-  hint.textContent = shown ? `${shown}. ` : "";
+  hint.textContent = (city ? `${city[0]}: ` : "") + (shown ? `${shown}. ` : "");
 }
 document.querySelectorAll("datalist[data-zones]").forEach((list) =>
-  list.replaceChildren(...TIME_ZONES.map(([name, rule]) => new Option(rule, name))));
+  // Firefox searches and shows the text only, so that must be the name.
+  list.replaceChildren(...TIME_ZONES.map(([name]) => new Option(name.replaceAll("_", " "), name))));
 document.querySelectorAll("input[data-zone-hint]").forEach((input) => {
   input.addEventListener("input", () => describeZone(input));
   describeZone(input);
 });
 "#;
 
-/// A script that fills every `<datalist data-zones>` with the zone names, each labelled with its rule, and names the
+/// A script that fills every `<datalist data-zones>` with the zone names and names the
 /// zones of each `<input data-zone-hint>`. It defines `TIME_ZONES` as `[name, rule]` pairs and `describeZone(input)`
 /// for a page that sets the field itself. Relay and Politburo serve it compressed.
 pub fn zones_script() -> String {

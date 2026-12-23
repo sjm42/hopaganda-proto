@@ -48,4 +48,6 @@ fn the_script_lists_every_zone() {
     assert!(script.contains(r#"["Europe/Helsinki","EET-2EEST,M3.5.0/3,M10.5.0/4"]"#));
     assert_eq!(script.matches("\",\"").count(), ZONES.len());
     assert!(script.contains("datalist[data-zones]") && script.contains("function describeZone(input)"));
+    // The options' text is the name: Firefox searches and shows nothing else.
+    assert!(script.contains(r#"new Option(name.replaceAll("_", " "), name)"#));
 }
