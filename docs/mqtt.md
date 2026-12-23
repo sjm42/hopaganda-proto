@@ -63,7 +63,8 @@ on unchanged, and publishes what it reports. The broker grants a bridge the topi
   nothing else, and `wifi`, the *Service Wi-Fi*, if one is set. LoRa is too slow for firmware. While the relay has a
   file to fetch and no Wi-Fi, it looks for that network, which somebody brings along for a visit, and reports the file
   as `waiting`. Displays get the network after the relay's own profiles, if there is room.
-- `status` has `link`: the bridge, the signal it receives and how often it asks. Reports are that old at times. The
+- `status` has `link`: the bridge, the signal it receives, the signal the relay itself receives from it, if known, and
+  how often it asks. Reports are that old at times, so the bridge also publishes when the relay asked to be heard. The
   bridge publishes `availability` on the relay's behalf: `offline` after three exchanges without an answer. When the
   bridge itself is lost, only its own Will is published, so its remote relays count as offline with it.
 
@@ -72,7 +73,7 @@ on unchanged, and publishes what it reports. The broker grants a bridge the topi
 ```
 
 ```json
-{"link":{"bridge":"0a1b2c3d4e5f","rssi_dbm":-97,"snr_quarters":10,"interval_s":300}}
+{"link":{"bridge":"0a1b2c3d4e5f","rssi_dbm":-97,"snr_quarters":10,"remote_rssi_dbm":-101,"remote_snr_quarters":4,"interval_s":300}}
 ```
 
 ### Revisions and acceptance

@@ -143,6 +143,15 @@ fn a_remote_relay_keeps_its_own_wifi() {
     let link = r#","link":{"bridge":"0a1b2c3d4e5f","rssi_dbm":-97,"snr_quarters":-10,"interval_s":300}}"#;
     let status = format!("{}{link}", &STATUS[..STATUS.len() - 1]);
     assert_eq!(round_trip::<RelayStatus>(&status).link.map(|l| l.interval_s), Some(300));
+    let both = status.replace(
+        r#""snr_quarters":-10,"#,
+        r#""snr_quarters":-10,"remote_rssi_dbm":-101,"remote_snr_quarters":-14,"#,
+    );
+    let link = round_trip::<RelayStatus>(&both).link.unwrap();
+    assert_eq!(
+        (link.remote_rssi_dbm, link.remote_snr_quarters),
+        (Some(-101), Some(-14))
+    );
 }
 
 #[test]

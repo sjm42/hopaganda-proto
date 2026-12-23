@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.3.0 (2026-12-23)
+
+- `LinkStatus` carries both directions of a LoRa link: `remote_rssi_dbm` and `remote_snr_quarters` say how the remote
+  relay hears its bridge. Politburo of earlier versions refuses them: update Politburo first.
+
 ## 2.2.0 (2026-12-23)
 
 - `PowerTimes` on the BLE link: a display tells since when it runs on battery and when the battery was last full.

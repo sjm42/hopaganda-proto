@@ -1102,7 +1102,7 @@ pub struct RelayStatus {
     pub link: Option<LinkStatus>,
 }
 
-/// How a remote relay is heard over LoRa.
+/// How a remote relay is heard over LoRa, and how it hears its bridge.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LinkStatus {
@@ -1110,6 +1110,11 @@ pub struct LinkStatus {
     pub rssi_dbm: i16,
     /// In quarters of a decibel.
     pub snr_quarters: i8,
+    /// The other direction, as the remote relay reported it: how it received the bridge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_rssi_dbm: Option<i16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_snr_quarters: Option<i8>,
     /// How often the bridge asks, in seconds. Reports are as old as this at times.
     pub interval_s: u32,
 }
