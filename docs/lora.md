@@ -1,6 +1,6 @@
 # LoRa transport budget
 
-**Partly built.** Relay 1.8.0 has an [experimental link](https://github.com/sjm42/hopaganda-relay/blob/master/notes/hardware.md#content-between-two-relays) for content, off by default. What follows is the earlier design. Provision both powered gateways over Wi-Fi. Begin with a private single hop. The bridge subscribes on behalf of remote displays. It unwraps MQTT, carries the application data across the radio and returns status. The remote relay renders locally. No MQTT over LoRa, MeshCore dependency or mesh routing requirement.
+**Built, in a different form.** Relays have an [experimental link](https://github.com/sjm42/hopaganda-relay/blob/master/notes/hardware.md#remote-relays-over-lora), off by default, that makes a relay without a network a [remote relay](enrollment.md#remote-relays-over-lora) of an enrolled one: larger records go in pieces with repeats, and settings and display approvals travel too. What follows is the earlier design. Provision both powered gateways over Wi-Fi. Begin with a private single hop. The bridge subscribes on behalf of remote displays. It unwraps MQTT, carries the application data across the radio and returns status. The remote relay renders locally. No MQTT over LoRa, MeshCore dependency or mesh routing requirement.
 
 ## Hard limit versus design target
 

@@ -119,6 +119,30 @@ TLS identity. TOFU accepts the risk of impersonation on first contact. When firs
 needed, verify the full device endpoint fingerprint using the operator GUI on a known management connection or
 an independent host-console record. [TOFU model](https://www.rfc-editor.org/rfc/rfc7435.html)
 
+## Remote relays over LoRa
+
+A relay can be deployed where there is no network, paired over LoRa with one that has it, its bridge. That is always a
+deliberate choice at both relays, never a fallback for lost Wi-Fi. One bridge serves up to 8 remote relays, and its own
+BLE displays as before.
+
+- **Enrollment follows the bridge.** Pairing takes the admin token on both relays, and the despot approved the bridge.
+  So an enrolled bridge has its remote relays enrolled without further approval: those paired before its own enrollment,
+  and later ones as they are paired. The remote relay is locked like any managed one and holds no credentials.
+- **Politburo treats it as a relay of its own**, with its own content, settings, displays and commands. It starts with
+  its local settings, its displays pending, and the bridge's site and default content where it has none. Its own
+  Wi-Fi, if any, stays a local matter. Its backups go over LoRa too. Its firmware does not: it is fetched over that Wi-Fi
+  or, without one, over a [Service Wi-Fi](mqtt.md#remote-relays) during a visit.
+- **A relay has one way to Politburo.** One enrolled by itself cannot be paired as a remote relay. A remote relay that
+  gets a connection of its own is unpaired first and then enrolls as usual.
+- **Removal.** Revoking it in Politburo leaves its content and locks in place; it can return only after both relays are
+  paired anew with another key. Ending the pairing at the remote relay, or decommissioning it there, returns it to local
+  control. Ending it at the bridge leaves the remote relay managed but unreachable. It can then be paired with another
+  bridge and keeps its place in Politburo.
+- **The bridge's fate.** While the bridge is offline or revoked, its remote relays show their last content. When it is
+  decommissioned, it takes them along at the next exchange and passes its own content on to them.
+
+[Routes](device-api.md#remote-relays) · [Topics](mqtt.md#remote-relays)
+
 ## Bind a display
 
 The relay advertises as BLE peripheral and GATT server. The waking display scans as central and initiates the

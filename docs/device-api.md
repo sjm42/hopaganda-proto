@@ -44,8 +44,12 @@ Types and validation live in `hopaganda_proto::managed` (feature `json`); the ve
 | `POST /device/v1/enrollments/current/collect` | session | none | 200 `Credentials` when approved, else 202 `EnrollmentReply` |
 | `POST /device/v1/enrollments/current/confirm` | device token | none | 204 |
 | `POST /device/v1/displays/pending` | device token | `PairingRequest` | 200 `PairingReply` |
+| `POST /device/v1/remotes` | device token | `RemoteList` | 200 `RemoteReply` |
+| `POST /device/v1/remotes/enroll` | device token | `RemoteEnrollment` | 200 `RemoteReply` for that relay |
+| `POST /device/v1/remotes/displays/pending` | device token | `RemotePairing` | 200 `PairingReply` |
+| `PUT /device/v1/remotes/{relay}/backup` | device token | archive bytes | 201 stored, 200 identical to the latest |
 | `PUT /device/v1/backup` | device token | archive bytes | 201 stored, 200 identical to the latest |
-| `GET /device/v1/firmware/{sha256}` | device token | none | 200 package bytes |
+| `GET /device/v1/firmware/{sha256}` | device or download token | none | 200 package bytes |
 | `POST /device/v1/revisions` | device token | `RevisionCheck` | 200 `RevisionReply` |
 
 Only `POST /device/v1/enrollments` depends on the despot's 15-minute window. The other routes keep working while it
@@ -106,6 +110,58 @@ link, and the entry waits for approval as one paired locally does.
 {"state":"approved"}
 ```
 
+## Remote relays
+
+A relay without a network of its own is reached over LoRa through an enrolled one, its bridge.
+[What that means for the relay](enrollment.md#remote-relays-over-lora). The bridge speaks for it here, with its own
+device token; the remote relay gets no credentials.
+
+After each broker connection, whenever its pairings change, and once in a while besides, the bridge sends the complete
+list of its remote relays, at most 8. `pairing` tells one pairing of two relays from the next: the first 8 bytes of an
+HMAC-SHA-256 of `mark` under their shared key.
+
+```json
+{"remotes":[{"relay":"0a1b2c3d4e60","pairing":"5c0f1e2d3b4a6978"}]}
+```
+
+```json
+{"remotes":[{"relay":"0a1b2c3d4e60","state":"unknown"}]}
+```
+
+| State | Meaning | The bridge |
+|---|---|---|
+| `unknown` | Not enrolled | Asks the relay for its details and sends them to `remotes/enroll` |
+| `enrolled` | Enrolled through this bridge | Carries its [topics](mqtt.md#remote-relays) and submits its displays |
+| `removed` | The despot revoked it | Tells the relay, which keeps its content and stays locked. A new pairing makes it `unknown` |
+| `elsewhere` | Enrolled by itself, or through another bridge that still has it paired | Leaves it alone |
+
+A bridge that is enrolled vouches for its remote relays, so `remotes/enroll` needs neither the window nor the despot.
+The details carry the relay's local values for import. They never carry Wi-Fi profiles: those stay on the relay, and
+its config says `"wifi_local":true`. The reply is the relay's state, `enrolled` when all went well; a repeat changes
+nothing.
+
+```json
+{"link":{"relay":"0a1b2c3d4e60","pairing":"5c0f1e2d3b4a6978"},"details":{"model":"Wio-LR2021","firmware":"2.0.0","build":"6aaba3ab","import":{"displays":[{"display":"1a2b3c4d5e71","name":"pier","model":"E1002","firmware":"1.5.2"}],"wifi":[],"time_zone":"EET-2EEST,M3.5.0/3,M10.5.0/4","hostname":"relay-pier"}}}
+```
+
+The bridge submits the remote relay's displays as that relay would its own.
+
+```json
+{"relay":"0a1b2c3d4e60","pairing":{"display":"1a2b3c4d5e71","model":"E1002","firmware":"1.5.2","name":"pier"}}
+```
+
+A Politburo from before these routes answers `not_found` to the list. The bridge then passes its own content on to its
+remote relays, as it does while standalone. `not_found` to the other routes means that the relay is not, or no
+longer, this bridge's; it sends the list again.
+
+The remote relay's [backup](#backup-upload) comes over LoRa in parts, once it has not changed for 15 minutes. The bridge
+puts it together, checks its digest and uploads it under that relay's ID, whose `state.device` it must have. The remote
+relay learns the outcome and does not send an archive again that was stored or refused.
+
+**Update the bridge first.** From 2.0.0 on, a bridge works with remote relays of its own and every earlier version, and
+not with later ones. Politburo leaves `relay_firmware` out of a remote relay's config while that image is newer than the
+firmware its bridge runs, and adds it once the bridge reports the update.
+
 ## Backup upload
 
 The relay uploads its full archive after confirming enrollment and after durable changes to restorable
@@ -119,13 +175,16 @@ It acknowledges only after the bytes are durably stored, and keeps the archive o
 
 Politburo stores firmware files and names, in each relay's
 [`relay/R/config`](mqtt.md#relay-settings-and-display-records), the display package the relay offers (`HGFW`, from
-the display repository's `make_ota_image`, at most 8 MiB) and the relay application image it should run (the ESP-IDF
-app image, at most one 6 MiB OTA slot). The relay fetches both over this listener, with its pinned certificate and
+the display repository's `make_ota_image`, at most 5 MiB less 4 KiB) and the relay application image it should run (the ESP-IDF
+app image, at most one 5 MiB OTA slot). The relay fetches both over this listener, with its pinned certificate and
 device token, from `GET /device/v1/firmware/{sha256}`, the digest in 64 lowercase hex digits, as
 `application/octet-stream`. The route serves only files named in that relay's current or previous config; others
-are `not_found`. A file never changes under its digest, so the relay may resume with a `Range` request and
+are `not_found`. A [remote relay](mqtt.md#remote-relays) has no device token. It uses the `token` in its config's
+`downloads`, over whatever Wi-Fi it finds, with the address and the certificate pin from its bridge. A file never changes under its digest, so the relay may resume with a `Range` request and
 Politburo may answer 206. The relay discards a file whose size or SHA-256 differs from the config, and reports it
-as `invalid` in `relay/R/status`.
+as `invalid` in `relay/R/status`. It keeps the display package in flash, so displays can still get it after a restart
+without the network. A relay whose partition table is from before 2.0.0 has no place for one: it reports `no_room` and
+fetches nothing until it has been flashed over USB once.
 
 The relay streams its own image into the inactive OTA slot, checking the digest as it writes, and refuses an image
 whose descriptor names another project or chip. It installs the named image whenever its digest differs from the
@@ -161,6 +220,7 @@ answers `current`.
 | Confirmation code | 6 digits |
 | Relay Wi-Fi profiles | 3, unique SSIDs; PEM CA up to 8 KiB each |
 | Displays imported or approved | 64 per relay |
+| Remote relays | 8 per bridge |
 | Model, firmware, build | 16, 32, 32 bytes |
-| Display package, relay image | 8 MiB, 6 MiB |
+| Display package, relay image | 5 MiB less 4 KiB, 5 MiB |
 | Enrollment window, pending request, unconfirmed credentials | 15 minutes each |

@@ -224,7 +224,7 @@ built by `hopg-cli pack-firmware`, parsed by `hopaganda_proto::firmware::Header`
 |---|---|
 | Magic | `48 47 46 57` (`HGFW`) |
 | Format | byte, 1 |
-| Model | byte count 1–16, UTF-8; the `Hello` model, such as `E1002` |
+| Model | byte count 1–16, UTF-8; the `Hello` model, or `E1002` for an E1001, which shares its firmware |
 | Project | byte count 1–32, UTF-8; the ESP-IDF project name, `hopaganda-display` |
 | Version | byte count 1–32, UTF-8; the application version |
 | Image bytes | u32, 1–16 MiB |
@@ -234,7 +234,7 @@ built by `hopg-cli pack-firmware`, parsed by `hopaganda_proto::firmware::Header`
 | Compressed lengths | one u32 per block, 1–131072 |
 | Blocks | zlib streams in order; each inflates to a full block, the last to the rest of the image |
 
-A package is at most 8 MiB. The link offers its SHA-256 as the package digest. Example: a 70,000-byte `E1002` image of
+A package is at most 5 MiB less 4 KiB. The link offers its SHA-256 as the package digest. Example: a 70,000-byte `E1002` image of
 `hopaganda-display` 0.2.1 in blocks of 300 and 20 compressed bytes has the 87-byte header
 `48 47 46 57 01 05 45 31 30 30 32 11 68 6f 70 61 67 61 6e 64 61 2d 64 69 73 70 6c 61 79 05 30 2e 32 2e 31 70 11 01 00`,
 then the image digest, then `00 00 01 00 02 00 00 00 2c 01 00 00 14 00 00 00`.

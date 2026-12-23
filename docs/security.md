@@ -21,6 +21,12 @@
 - Credentials for infrastructure Wi-Fi and admin token hashes may travel over the per-relay MQTT connection, which
   is TLS-protected, authenticated and limited to that relay's topics. Displays inherit their relay's WPA-Personal
   profiles, so a sign holds the site's Wi-Fi credentials. [Managed TLS implementation spec](https://github.com/sjm42/hopaganda-relay/blob/master/notes/firmware-design.md#managed-tls-and-psram-implementation-spec)
+- A remote relay is authorized through its bridge. Both ends of a LoRa pairing share a 256-bit key set with their admin
+  tokens; packets are encrypted and authenticated with keys derived from it for each session. The bridge can read and
+  change what passes through it, like settings with admin token hashes, so it is trusted with its remote relays as with
+  itself. So do its backups and the Service Wi-Fi's password; its own Wi-Fi passwords
+  travel only inside a backup. The digest of its firmware comes this way, so the network it is fetched over need not be
+  trusted. Its download token opens those files and nothing else.
 - Use trust on first use only during an operator-started HTTPS enrollment. Stage and then commit the self-signed
   certificate pin. Limit new pending attempts to a short operator-opened window. The relay-generated code is a
   visual comparison before the despot's explicit approval. First-contact TLS

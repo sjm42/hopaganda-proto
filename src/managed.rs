@@ -35,6 +35,8 @@ pub const PENDING_EXPIRY_S: u64 = 15 * 60;
 pub const CAPABILITY: &str = "managed-v1";
 /// The [`RelayStatus::features`] entry of a relay that takes [`Command::Pair`] on `relay/R/command`.
 pub const FEATURE_REMOTE_PAIRING: &str = "remote-pairing";
+/// Remote relays one bridge may serve over LoRa.
+pub const MAX_REMOTES: usize = 8;
 /// Longest time between issuing a [`RelayCommand`] and its expiry.
 pub const MAX_COMMAND_TTL_MS: u64 = 5 * 60 * 1000;
 /// Reporting interval limits for relay status and telemetry.
@@ -43,7 +45,7 @@ pub const TELEMETRY_S: core::ops::RangeInclusive<u32> = 60..=86_400;
 /// Longest relay OLED timeout, as the relay's local setting allows.
 pub const MAX_OLED_TIMEOUT_S: u32 = 86_400;
 /// Largest relay application image: one OTA slot of the relay's partition table.
-pub const MAX_RELAY_IMAGE_BYTES: u32 = 6 * 1024 * 1024;
+pub const MAX_RELAY_IMAGE_BYTES: u32 = 5 * 1024 * 1024;
 
 const MAX_TEXT: usize = 127;
 const MAX_CA_BYTES: usize = 8192;
@@ -286,9 +288,59 @@ impl Validate for WifiProfile {
     }
 }
 
-/// The Wi-Fi list a managed relay gives its displays: its WPA-Personal profiles, in order.
-pub fn display_profiles(profiles: &[WifiProfile]) -> Vec<Profile> {
-    profiles.iter().filter_map(WifiProfile::display_profile).collect()
+/// The Wi-Fi list a managed relay gives its displays: its WPA-Personal profiles, in order, then its Service Wi-Fi if
+/// there is room.
+pub fn display_profiles(profiles: &[WifiProfile], downloads: Option<&Downloads>) -> Vec<Profile> {
+    let mut list: Vec<_> = profiles.iter().filter_map(WifiProfile::display_profile).collect();
+    if let Some(service) = downloads.and_then(|d| d.wifi.as_ref())
+        && list.len() < MAX_PROFILES
+        && list.iter().all(|p| p.ssid != service.ssid)
+    {
+        list.push(service.profile());
+    }
+    list
+}
+
+/// What a remote relay needs to fetch firmware over Wi-Fi. LoRa is too slow for that.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Downloads {
+    /// Good for the firmware files its config names, and nothing else.
+    pub token: Secret,
+    /// The Service Wi-Fi: a network that is there only during a visit, such as a phone's hotspot. The relay looks for
+    /// it while it has firmware to fetch. Displays learn it too, for their own maintenance.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wifi: Option<ServiceWifi>,
+}
+
+/// A WPA-Personal network. `Debug` redacts the password.
+#[derive(Clone, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ServiceWifi {
+    pub ssid: String,
+    pub password: String,
+}
+
+impl fmt::Debug for ServiceWifi {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "ServiceWifi({:?})", self.ssid)
+    }
+}
+
+impl ServiceWifi {
+    /// The display's form of this network.
+    pub fn profile(&self) -> Profile {
+        Profile {
+            ssid: self.ssid.clone(),
+            password: self.password.clone(),
+        }
+    }
+}
+
+impl Validate for ServiceWifi {
+    fn validate(&self) -> Result<(), Error> {
+        check(self.profile().valid() && label(&self.ssid, 32))
+    }
 }
 
 fn profiles_valid(profiles: &[WifiProfile]) -> Result<(), Error> {
@@ -504,6 +556,144 @@ impl Validate for PairingReply {
     }
 }
 
+/// One relay a bridge serves over LoRa.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RemoteLink {
+    pub relay: DeviceId,
+    /// Tells one pairing of the two relays from the next: 16 hex digits derived from their shared key, which it does
+    /// not reveal. A remote relay that was removed centrally comes back only with a new pairing.
+    pub pairing: PairingMark,
+}
+
+/// See [`RemoteLink::pairing`].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PairingMark(pub [u8; 8]);
+
+impl fmt::Display for PairingMark {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.iter().try_for_each(|b| write!(f, "{b:02x}"))
+    }
+}
+
+impl Serialize for PairingMark {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_str(self)
+    }
+}
+
+impl<'de> Deserialize<'de> for PairingMark {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(d)?;
+        let hex = text.len() == 16 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+        match u64::from_str_radix(&text, 16) {
+            Ok(value) if hex => Ok(PairingMark(value.to_be_bytes())),
+            _ => Err(serde::de::Error::custom("pairing mark")),
+        }
+    }
+}
+
+/// `POST /device/v1/remotes`: every relay the enrolled bridge is paired with, also none.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RemoteList {
+    pub remotes: Vec<RemoteLink>,
+}
+
+impl Validate for RemoteList {
+    fn validate(&self) -> Result<(), Error> {
+        check(self.remotes.len() <= MAX_REMOTES && unique(&self.remotes, |r| r.relay))
+    }
+}
+
+/// What Politburo makes of a bridge's remote relay.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RemoteState {
+    /// Not enrolled: the bridge sends a [`RemoteEnrollment`] once it knows the relay's details.
+    Unknown,
+    /// Enrolled through this bridge, which carries its topics.
+    Enrolled,
+    /// Removed by the despot. Pairing the two relays again enrolls it anew.
+    Removed,
+    /// Enrolled on its own or through another bridge. The despot removes that enrollment first.
+    Elsewhere,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RemoteStanding {
+    pub relay: DeviceId,
+    pub state: RemoteState,
+}
+
+/// The reply to a [`RemoteList`], in its order, and to a [`RemoteEnrollment`], for that relay alone.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RemoteReply {
+    pub remotes: Vec<RemoteStanding>,
+}
+
+impl Validate for RemoteReply {
+    fn validate(&self) -> Result<(), Error> {
+        check(self.remotes.len() <= MAX_REMOTES)
+    }
+}
+
+/// What a remote relay tells its bridge about itself, for its enrollment and status.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RemoteDetails {
+    pub model: String,
+    pub firmware: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build: Option<String>,
+    /// Its local values, without Wi-Fi profiles: those stay its own.
+    #[serde(default)]
+    pub import: Import,
+}
+
+impl Validate for RemoteDetails {
+    fn validate(&self) -> Result<(), Error> {
+        check(
+            label(&self.model, MAX_MODEL)
+                && label(&self.firmware, MAX_FIRMWARE)
+                && self.build.as_deref().is_none_or(|b| label(b, MAX_FIRMWARE))
+                && self.import.wifi.is_empty(),
+        )?;
+        self.import.validate()
+    }
+}
+
+/// `POST /device/v1/remotes/enroll`: enroll a relay through its bridge, approved by the bridge's own enrollment.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RemoteEnrollment {
+    pub link: RemoteLink,
+    pub details: RemoteDetails,
+}
+
+impl Validate for RemoteEnrollment {
+    fn validate(&self) -> Result<(), Error> {
+        self.details.validate()
+    }
+}
+
+/// `POST /device/v1/remotes/displays/pending`: a display newly paired with a remote relay, submitted by its bridge.
+/// Answered with a [`PairingReply`].
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RemotePairing {
+    pub relay: DeviceId,
+    pub pairing: PairingRequest,
+}
+
+impl Validate for RemotePairing {
+    fn validate(&self) -> Result<(), Error> {
+        self.pairing.validate()
+    }
+}
+
 /// `POST /device/v1/revisions`: the central revisions the relay has accepted, `None` for none yet.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -598,7 +788,14 @@ pub struct RelaySettings {
     pub oled_timeout_s: u32,
     pub heartbeat_s: u32,
     pub telemetry_s: u32,
+    /// Empty with `wifi_local`, else at least one.
     pub wifi: Vec<WifiProfile>,
+    /// The relay keeps its own Wi-Fi profiles: a remote relay, reached over LoRa.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub wifi_local: bool,
+    /// Only with `wifi_local`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub downloads: Option<Downloads>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub admin_token: Option<TokenHash>,
     /// The display firmware package the relay offers to its displays; none offered when absent.
@@ -618,7 +815,8 @@ impl Validate for RelaySettings {
                 && self.oled_timeout_s <= MAX_OLED_TIMEOUT_S
                 && HEARTBEAT_S.contains(&self.heartbeat_s)
                 && TELEMETRY_S.contains(&self.telemetry_s)
-                && !self.wifi.is_empty()
+                && self.wifi.is_empty() == self.wifi_local
+                && (self.wifi_local || self.downloads.is_none())
                 && self.admin_token.as_ref().is_none_or(TokenHash::valid)
                 && self
                     .display_firmware
@@ -627,6 +825,9 @@ impl Validate for RelaySettings {
                     .relay_firmware
                     .is_none_or(|f| f.bytes > 0 && f.bytes <= MAX_RELAY_IMAGE_BYTES),
         )?;
+        if let Some(wifi) = self.downloads.as_ref().and_then(|d| d.wifi.as_ref()) {
+            wifi.validate()?;
+        }
         profiles_valid(&self.wifi)
     }
 }
@@ -669,11 +870,12 @@ impl Validate for RelayConfig {
 }
 
 impl RelayConfig {
-    /// The settings record a display named `name` should hold: the defaults, the relay's WPA-Personal profiles and
-    /// the name as hostname (absent when empty, for the display's default name).
+    /// The settings record a display named `name` should hold: the defaults, the relay's WPA-Personal profiles, then
+    /// the Service Wi-Fi if there is room, and the name as hostname (absent when empty, for the display's default name).
     pub fn display_record(&self, name: &str) -> DisplaySettings {
         let mut record = self.display_defaults.clone();
-        record.profiles = Some(display_profiles(&self.relay_settings.wifi));
+        let relay = &self.relay_settings;
+        record.profiles = Some(display_profiles(&relay.wifi, relay.downloads.as_ref()));
         record.hostname = (!name.is_empty()).then(|| name.into());
         record
     }
@@ -868,6 +1070,21 @@ pub struct RelayStatus {
     /// Optional managed features the relay implements, such as [`FEATURE_REMOTE_PAIRING`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub features: Vec<String>,
+    /// The LoRa link of a remote relay, from its bridge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<LinkStatus>,
+}
+
+/// How a remote relay is heard over LoRa.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LinkStatus {
+    pub bridge: DeviceId,
+    pub rssi_dbm: i16,
+    /// In quarters of a decibel.
+    pub snr_quarters: i8,
+    /// How often the bridge asks, in seconds. Reports are as old as this at times.
+    pub interval_s: u32,
 }
 
 impl RelayStatus {
@@ -897,6 +1114,8 @@ impl Validate for RelayStatus {
 pub enum PackageState {
     /// Downloading, or waiting to retry.
     Fetching,
+    /// Remote relay: it has no Wi-Fi at the moment to fetch it over, and looks for the Service Wi-Fi.
+    Waiting,
     /// Display package: held, verified and offered to eligible displays.
     Ready,
     /// Relay image: verified and written; the relay restarts into it at a quiet moment.
@@ -909,6 +1128,8 @@ pub enum PackageState {
     /// Relay image: it did not confirm itself after restarting and the bootloader returned to the previous image.
     /// Not installed again until the config names another file.
     RolledBack,
+    /// Display package: the relay's flash has no partition for one. It needs flashing over USB once.
+    NoRoom,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -1141,6 +1362,10 @@ pub struct CommandReport {
     /// The display that enrolled, with [`CommandState::Enrolled`] only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display: Option<DeviceId>,
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
 }
 
 fn is_zero(n: &u8) -> bool {

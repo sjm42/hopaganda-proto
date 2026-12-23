@@ -483,6 +483,8 @@ fn firmware_vectors_round_trip() {
 
 #[test]
 fn firmware_limits() {
+    use hopaganda_proto::firmware::MAX_PACKAGE_BYTES;
+    assert_eq!(MAX_PACKAGE_BYTES, 5 * 1024 * 1024 - 4096);
     let offer = |version, bytes| FirmwareOffer {
         version,
         bytes,
@@ -501,10 +503,10 @@ fn firmware_limits() {
     assert_eq!(decode_response(&flag("02")), Err(Error::InvalidTag));
     let short = hex(&format!("01 07 01 31 01 {} {}", repeat("aa"), repeat("5a")));
     assert_eq!(decode_response(&short), Err(Error::Truncated));
-    for bad in [offer("", 1), offer("0.2.1", 0), offer("0.2.1", 8 * 1024 * 1024 + 1)] {
+    for bad in [offer("", 1), offer("0.2.1", 0), offer("0.2.1", MAX_PACKAGE_BYTES + 1)] {
         assert_eq!(encode_response(&Response::Firmware(bad)), Err(Error::InvalidTag));
     }
-    assert!(encode_response(&Response::Firmware(offer("0.2.1", 8 * 1024 * 1024))).is_ok());
+    assert!(encode_response(&Response::Firmware(offer("0.2.1", MAX_PACKAGE_BYTES))).is_ok());
     // An empty version, a zero length and a missing digest byte are refused on decode too.
     assert_eq!(
         decode_response(&hex(&format!("01 06 00 01 {}", repeat("aa")))),

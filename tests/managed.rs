@@ -7,8 +7,8 @@ use hopaganda_proto::{
     managed::{
         self, Availability, Command, CommandRefusal, CommandReport, CommandState, ConfigReported, Credentials,
         Decision, DisplayStatus, EnrollmentReply, EnrollmentRequest, ErrorReply, FEATURE_REMOTE_PAIRING, PairingCode,
-        PairingReply, PairingRequest, RelayCommand, RelayConfig, RelayDisplays, RelayStatus, RevisionCheck,
-        RevisionReply, Validate,
+        PairingMark, PairingReply, PairingRequest, RelayCommand, RelayConfig, RelayDisplays, RelayStatus,
+        RemoteEnrollment, RemoteList, RemotePairing, RemoteReply, RemoteState, RevisionCheck, RevisionReply, Validate,
     },
     settings::Profile,
     state::{self, Decision as Stream},
@@ -24,6 +24,11 @@ const PAIRING_REQUESTED: &str =
 const PAIRING_REPLY: &str = r#"{"state":"approved"}"#;
 const REVISIONS: &str = r#"{"content":1797724700000,"settings":1797724800000,"displays":null}"#;
 const REVISIONS_REPLY: &str = r#"{"state":"current","server_ms":1797724900000}"#;
+const REMOTES: &str = r#"{"remotes":[{"relay":"0a1b2c3d4e60","pairing":"5c0f1e2d3b4a6978"}]}"#;
+const REMOTES_REPLY: &str = r#"{"remotes":[{"relay":"0a1b2c3d4e60","state":"unknown"}]}"#;
+const REMOTE_ENROLLMENT: &str = r#"{"link":{"relay":"0a1b2c3d4e60","pairing":"5c0f1e2d3b4a6978"},"details":{"model":"Wio-LR2021","firmware":"1.9.0","build":"6aaba3ab","import":{"displays":[{"display":"1a2b3c4d5e71","name":"pier","model":"E1002","firmware":"1.5.2"}],"wifi":[],"time_zone":"EET-2EEST,M3.5.0/3,M10.5.0/4","hostname":"relay-pier"}}}"#;
+const REMOTE_PAIRING: &str =
+    r#"{"relay":"0a1b2c3d4e60","pairing":{"display":"1a2b3c4d5e71","model":"E1002","firmware":"1.5.2","name":"pier"}}"#;
 const ERROR: &str = r#"{"error":"enrollment_closed"}"#;
 
 const CONFIG: &str = r#"{"v":1,"relay":"0a1b2c3d4e5f","revision":1797724800000,"issued_ms":1797724800000,"relay_settings":{"time_zone":"EET-2EEST,M3.5.0/3,M10.5.0/4","hostname":"relay-lobby","ntp":"ntp.example.net","oled_timeout_s":120,"heartbeat_s":60,"telemetry_s":300,"wifi":[{"ssid":"Example-Infra","password":"correct-horse-42"},{"ssid":"Example-Corp","password":"enterprise-pass","username":"relay-0a1b","identity":"anonymous","server_domain":"radius.example.net","ca":"-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"}],"display_firmware":{"sha256":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","bytes":1835008},"relay_firmware":{"sha256":"60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752","bytes":3190880}},"display_defaults":{"power_mode":"auto","checkin_battery_s":3600,"checkin_usb_s":300,"checkin_jitter_s":120}}"#;
@@ -63,6 +68,81 @@ fn device_api_vectors() {
     assert_eq!(round_trip::<RevisionCheck>(REVISIONS).displays, None);
     round_trip::<RevisionReply>(REVISIONS_REPLY);
     round_trip::<ErrorReply>(ERROR);
+}
+
+#[test]
+fn remote_relay_vectors() {
+    let list: RemoteList = round_trip(REMOTES);
+    assert_eq!(
+        list.remotes[0].pairing,
+        PairingMark([0x5c, 0x0f, 0x1e, 0x2d, 0x3b, 0x4a, 0x69, 0x78])
+    );
+    round_trip::<RemoteList>(r#"{"remotes":[]}"#);
+    assert_eq!(
+        round_trip::<RemoteReply>(REMOTES_REPLY).remotes[0].state,
+        RemoteState::Unknown
+    );
+    round_trip::<RemoteEnrollment>(REMOTE_ENROLLMENT);
+    round_trip::<RemotePairing>(REMOTE_PAIRING);
+    for bad in [
+        "5c0f1e2d3b4a697",
+        "5c0f1e2d3b4a69780",
+        "5C0F1E2D3B4A6978",
+        "+c0f1e2d3b4a6978",
+    ] {
+        assert_eq!(
+            refused::<RemoteList>(&REMOTES.replace("5c0f1e2d3b4a6978", bad)),
+            Error::InvalidJson
+        );
+    }
+    let entry = &REMOTES[12..REMOTES.len() - 2];
+    assert_eq!(
+        refused::<RemoteList>(&format!(r#"{{"remotes":[{entry},{entry}]}}"#)),
+        Error::InvalidSetting
+    );
+    // Wi-Fi profiles do not travel over LoRa.
+    let wifi = r#""wifi":[{"ssid":"Example-Infra","password":"correct-horse-42"}]"#;
+    assert_eq!(
+        refused::<RemoteEnrollment>(&REMOTE_ENROLLMENT.replace(r#""wifi":[]"#, wifi)),
+        Error::InvalidSetting
+    );
+}
+
+#[test]
+fn a_remote_relay_keeps_its_own_wifi() {
+    let list = CONFIG.find(r#""wifi":["#).unwrap()..CONFIG.find(r#"],"display_firmware""#).unwrap() + 1;
+    let own = CONFIG.replace(&CONFIG[list], r#""wifi":[],"wifi_local":true"#);
+    assert!(round_trip::<RelayConfig>(&own).relay_settings.wifi_local);
+    // Either central profiles or its own, never both.
+    let both = CONFIG.replace(r#"],"display_firmware""#, r#"],"wifi_local":true,"display_firmware""#);
+    assert_eq!(refused::<RelayConfig>(&both), Error::InvalidSetting);
+
+    // Firmware comes over a network that is there during a visit. Displays learn it, the relay's own come first.
+    let downloads = r#""wifi":[],"wifi_local":true,"downloads":{"token":"X2ZtdHuCiZCXnqWss7rByM_W3eTr8vkABw4VHCMqMTg","wifi":{"ssid":"Field phone","password":"correct-horse-42"}}"#;
+    let visited = own.replace(r#""wifi":[],"wifi_local":true"#, downloads);
+    let config: RelayConfig = round_trip(&visited);
+    assert!(!format!("{config:?}").contains("correct-horse-42"));
+    let ssids = |config: &RelayConfig| -> Vec<String> {
+        let profiles = config.display_record("pier").profiles.unwrap();
+        profiles.into_iter().map(|p| p.ssid).collect()
+    };
+    assert_eq!(ssids(&config), ["Field phone"]);
+    let mut config = config;
+    let mut wifi = managed::decode::<RelayConfig>(CONFIG.as_bytes())
+        .unwrap()
+        .relay_settings
+        .wifi;
+    wifi.retain(|p| p.ssid != "Field phone");
+    config.relay_settings.wifi = wifi;
+    let all = ssids(&config);
+    assert!(all.len() == 1 || all.last().unwrap() == "Field phone");
+    refused::<RelayConfig>(&visited.replace("correct-horse-42", "short"));
+    // A relay with a broker session fetches with its device token.
+    refused::<RelayConfig>(&visited.replace(r#""wifi_local":true,"#, ""));
+
+    let link = r#","link":{"bridge":"0a1b2c3d4e5f","rssi_dbm":-97,"snr_quarters":-10,"interval_s":300}}"#;
+    let status = format!("{}{link}", &STATUS[..STATUS.len() - 1]);
+    assert_eq!(round_trip::<RelayStatus>(&status).link.map(|l| l.interval_s), Some(300));
 }
 
 #[test]

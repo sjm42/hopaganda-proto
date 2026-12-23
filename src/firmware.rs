@@ -29,13 +29,19 @@ pub const FORMAT: u8 = 1;
 pub const BLOCK_BYTES: u32 = 64 * 1024;
 /// Largest compressed form of one block. zlib stores incompressible data with a few bytes of overhead.
 pub const MAX_BLOCK_STREAM_BYTES: u32 = 2 * BLOCK_BYTES;
-/// Largest package a relay holds and offers.
-pub const MAX_PACKAGE_BYTES: u32 = 8 * 1024 * 1024;
+/// Largest package a relay holds and offers: its 5 MiB flash partition for one, less the sector that describes it.
+pub const MAX_PACKAGE_BYTES: u32 = 5 * 1024 * 1024 - 4096;
 /// Largest image a package may describe.
 pub const MAX_IMAGE_BYTES: u32 = 16 * 1024 * 1024;
 pub const MAX_PROJECT_BYTES: usize = 32;
 /// The project name every display firmware image carries in its ESP-IDF application descriptor.
 pub const DISPLAY_PROJECT: &str = "hopaganda-display";
+
+/// Whether a display of the model `display` takes packages labelled `package`. One image serves the whole E100x family:
+/// it finds out itself which panel it drives. Packages for it keep the label of the first member.
+pub fn fits(package: &str, display: &str) -> bool {
+    package == display || (package == "E1002" && display == "E1001")
+}
 
 /// A parsed package header. The block lengths stay borrowed from the package.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

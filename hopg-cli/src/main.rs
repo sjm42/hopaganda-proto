@@ -1,4 +1,6 @@
 //! Linux client. Mosquitto clients own TLS, broker authentication and MQTT framing.
+mod storage;
+
 use hopaganda_proto::{self as wire, Content, DeviceId, Message, Operation, Target, json};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -12,6 +14,8 @@ hopg-cli decode [--hex]              < record
 hopg-cli publish ID postcard|json|text [--dry-run] < payload
 hopg-cli observe ID [--stdin]
 hopg-cli pack-firmware IMAGE PACKAGE [MODEL]   display firmware for relays to offer; MODEL defaults to E1002
+hopg-cli partition TABLE LABEL       offset and size of a partition, from a partition table read from flash
+hopg-cli move-storage OLD NEW BYTES  a relay's storage partition OLD as an image of another size, live pages only
 Set HOPG_HOST for live MQTT. HOPG_PORT, HOPG_CA and HOPG_ROOT are optional.
 TLS is the default. Set HOPG_PLAINTEXT=1 only on an isolated development network.
 Publish reads raw Postcard, REST editor JSON or literal UTF-8. Observe reads Mosquitto %t<TAB>%x with --stdin.";
@@ -242,6 +246,22 @@ fn run() -> Result<()> {
                 image.len(),
                 packed.len(),
                 packed.len() as f64 * 100.0 / image.len() as f64
+            );
+        }
+        ["partition", table, label] => match storage::partition(&std::fs::read(table)?, label)? {
+            Some((offset, size)) => println!("{offset:#x} {size:#x}"),
+            None => return Err(format!("no partition {label}").into()),
+        },
+        ["move-storage", old, new, bytes] => {
+            let size = match bytes.strip_prefix("0x") {
+                Some(hex) => usize::from_str_radix(hex, 16)?,
+                None => bytes.parse()?,
+            };
+            let (image, moved) = storage::resize(&std::fs::read(old)?, size)?;
+            std::fs::write(new, image)?;
+            println!(
+                "Storage: {} pages in use, {} outdated and {} blank ones left out",
+                moved.live, moved.outdated, moved.blank
             );
         }
         ["--help"] | ["-h"] => println!("{USAGE}"),

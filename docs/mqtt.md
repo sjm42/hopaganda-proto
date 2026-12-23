@@ -51,6 +51,30 @@ else. Its client ID and username
 are its ID. Credentials, including Wi-Fi passwords and admin token hashes, may travel on this per-relay,
 TLS-protected and ACL-scoped connection.
 
+### Remote relays
+
+A relay reached over LoRa has the same topics and records under its own ID, but no broker session. Its bridge, the
+enrolled relay it is paired with, subscribes to its `set`, `config`, `displays` and `command` topics, hands the payloads
+on unchanged, and publishes what it reports. The broker grants a bridge the topics of the relays Politburo lists as
+[enrolled through it](device-api.md#remote-relays), checked at each operation. Three things differ:
+
+- `config` has `"wifi_local":true` and no Wi-Fi profiles. The relay keeps its own, and gives its displays those.
+- `config` has `downloads`: a `token` that opens the relay's [firmware files](device-api.md#firmware-packages) and
+  nothing else, and `wifi`, the *Service Wi-Fi*, if one is set. LoRa is too slow for firmware. While the relay has a
+  file to fetch and no Wi-Fi, it looks for that network, which somebody brings along for a visit, and reports the file
+  as `waiting`. Displays get the network after the relay's own profiles, if there is room.
+- `status` has `link`: the bridge, the signal it receives and how often it asks. Reports are that old at times. The
+  bridge publishes `availability` on the relay's behalf: `offline` after three exchanges without an answer. When the
+  bridge itself is lost, only its own Will is published, so its remote relays count as offline with it.
+
+```json
+{"wifi":[],"wifi_local":true,"downloads":{"token":"X2ZtdHuCiZCXnqWss7rByM_W3eTr8vkABw4VHCMqMTg","wifi":{"ssid":"Field phone","password":"correct-horse-42"}}}
+```
+
+```json
+{"link":{"bridge":"0a1b2c3d4e5f","rssi_dbm":-97,"snr_quarters":10,"interval_s":300}}
+```
+
 ### Revisions and acceptance
 
 Content, settings and the display list are independent revision streams. Politburo issues each revision as
@@ -72,11 +96,12 @@ before assigning names with dots or underscores.
 
 `relay_settings` holds what Politburo owns on the relay: the time zone (POSIX TZ, empty for UTC), hostname and NTP
 server (empty for the relay's defaults), OLED timeout, heartbeat and telemetry intervals, one to three infrastructure
-Wi-Fi profiles, the relay admin token hash, the display firmware package to offer and the relay image to run. The first
-network join, the device URL and diagnostics stay local. Time zones use the shared POSIX grammar, including the
-relay's daylight-saving rules. A zoneinfo name such as `Europe/Helsinki` is refused on the wire: the relay's web page
-and Politburo translate names from the shared `settings::ZONES` table, generated from tzdata, to their rules before
-saving. Empty selects UTC. Wi-Fi CA text cannot contain NUL bytes.
+Wi-Fi profiles (none with `wifi_local`, for a [remote relay](#remote-relays)), the relay admin token hash, the display
+firmware package to offer and the relay image to run. The first network join, the device URL and diagnostics stay
+local. Time zones use the shared POSIX grammar, including the relay's daylight-saving rules. A zoneinfo name such as
+`Europe/Helsinki` is refused on the wire: the relay's web page and Politburo translate names from the shared
+`settings::ZONES` table, generated from tzdata, to their rules before saving. Empty selects UTC. Wi-Fi CA text cannot
+contain NUL bytes.
 
 Politburo's Wi-Fi changes are staged: the relay keeps its last working set, reverts when the broker cannot be reached
 with the new one within 10 minutes, and reports `"wifi":"reverted"`. A local emergency repair through the recovery AP
@@ -84,7 +109,8 @@ reports `"wifi":"override"` until the despot adopts or replaces it.
 
 `display_firmware` and `relay_firmware` name files by SHA-256 and size. Politburo serves them over device HTTPS at
 [`GET /device/v1/firmware/{sha256}`](device-api.md#firmware-packages). The relay checks size and digest. It offers
-the display package over BLE to displays of the package's model that run an older version; without
+the display package over BLE to displays of the package's model that run an older version, where a package for the
+E1002 also fits an E1001; without
 `display_firmware` it offers none and drops any package it holds. It installs the relay image when its digest
 differs from the last one it installed this way; without `relay_firmware` it keeps its current firmware. Politburo
 publishes a new config revision to roll out either. The relay reports both in `relay/R/status`; each display's

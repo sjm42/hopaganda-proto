@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.0.0 (2026-12-23)
+
+The BLE link and the managed protocol keep version 1: relays and displays with earlier versions go on working.
+
+- `hopg-cli move-storage` fits a relay's storage into a partition of another size, and `hopg-cli partition` finds a
+  partition in a partition table read from flash. The relay's `./flash` uses both.
+- A display package is at most 5 MiB less 4 KiB and a relay image at most 5 MiB, as in the relay's new flash layout.
+  Package state `no_room` in `relay/R/status` says that a relay has no place for a display package.
+- [Remote relays over LoRa](docs/enrollment.md#remote-relays-over-lora): `RemoteList`, `RemoteEnrollment`,
+  `RemotePairing` and `RemoteReply` for the device routes under `/device/v1/remotes`, `RelaySettings::wifi_local` for a
+  relay that keeps its own Wi-Fi, and `RelayStatus::link`. Older relays and Politburo refuse the two fields, which only
+  occur with remote relays.
+- Firmware for remote relays: `RelaySettings::downloads` has their download token and the Service Wi-Fi, a network that
+  is there only during a visit. Displays get it after the relay's own profiles. Package state `waiting` says that a
+  relay has no Wi-Fi to fetch a file over.
+- `firmware::fits`: a display package for the E1002 is for the E1001 too. One image finds out which panel it drives.
+- `PUT /device/v1/remotes/{relay}/backup` takes a remote relay's backup from its bridge.
+
 ## 1.6.1 (2026-12-23)
 
 - Fixed the time zone field in Firefox: it searches and shows only an option's text, which was the POSIX rule, so typing
