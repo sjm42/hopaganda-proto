@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.2.0 (2026-12-23)
+
+- `PowerTimes` on the BLE link: a display tells since when it runs on battery and when the battery was last full.
+  Relays of earlier versions refuse it, which displays ignore.
+- `DisplayStatus` carries the same as `battery_since_ms` and `full_ms`. Politburo of earlier versions refuses them:
+  update Politburo first, then a bridge, its remote relays and the displays.
+
 ## 2.1.0 (2026-12-23)
 
 - `EnrollmentRequest::remotes`: a bridge names its remote relays, with their settings and displays, when it asks to be

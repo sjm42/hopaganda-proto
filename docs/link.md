@@ -68,6 +68,12 @@ reaches the relay within seconds rather than at the next check-in. The link is c
 maintenance it also checks in when its page gets or loses an address, after a settings change on its page, and when it
 leaves maintenance. Any message may be repeated on a link; the relay answers every `Hello`.
 
+After a `Welcome` with status known the display may tell with `PowerTimes` when its power last changed: since when it
+runs on battery, and when the battery was first full after external power last came. It takes the times from its own
+clock and leaves out what it does not know, such as a change while its clock was not set. The relay answers `Ack` and
+keeps the times until the next `PowerTimes` of that display. A relay before 2.2 answers `Rejected(Malformed)`, which
+the display ignores.
+
 `Welcome` carries the relay's calendar time when its clock is set, from NTP in standalone mode. A display without its
 own network time adopts it from its bound relay only, after `Known` or `Enrolled`, when it has no calendar time or is
 off by two seconds or more. The value is taken as the relay answers, so it runs behind by the read latency, typically
@@ -253,6 +259,7 @@ the value, strings as a byte count then UTF-8. Every message starts with the lin
 | 4 | Firmware | none |
 | 5 | FirmwareFetch | package digest (32 bytes), offset (u32) |
 | 6 | Settings | none |
+| 7 | PowerTimes | on battery since (option u64), battery full since (option u64), both in UTC seconds |
 
 A frame state is a revision (positive u64) followed by the 32-byte SHA-256 fingerprint from the
 [frame contract](rendering.md). Features: 1 battery, 2 buttons, 4 buzzer, 8 LED, 16 partial refresh, 32 local time
@@ -317,6 +324,8 @@ Display `aabbccddeeff`, relay `001122334455`.
 | Welcome, known, relay clock unset, no offset, settings 32 × `33`, managed | `01 00 00 11 22 33 44 55 01 00 00 01 33…33 04` |
 | The same with the one-time drop-local request as well | `01 00 00 11 22 33 44 55 01 00 00 01 33…33 05` |
 | Settings request | `01 06` |
+| Power times: on battery since 1796063820, full since 1796038800 | `01 07 01 cc 84 b7 d8 06 01 90 c1 b5 d8 06` |
+| Power times: on external power, full since 1796038800 | `01 07 00 01 90 c1 b5 d8 06` |
 | Settings response: status line (tag 9) off | `01 08 03 09 01 00` |
 | Settings record: hostname `lobby`, USB check-in 300 s, status line off | `01 05 6c 6f 62 62 79 05 02 ac 02 09 01 00` |
 | Settings record: one network `Guest`, password `password1` | `00 11 01 05 47 75 65 73 74 09 70 61 73 73 77 6f 72 64 31` |

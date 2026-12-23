@@ -1243,6 +1243,12 @@ pub struct DisplayStatus {
     pub power: Option<PowerSource>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub battery_mv: Option<u16>,
+    /// Since when the display runs on battery, Unix milliseconds. Absent on external power or when unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub battery_since_ms: Option<u64>,
+    /// When its battery was first full after external power last came, Unix milliseconds; absent when unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub full_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rssi_dbm: Option<i8>,
     pub settings: DisplaySettingsState,

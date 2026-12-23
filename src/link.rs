@@ -41,6 +41,7 @@ const STORED: u8 = 3;
 const FIRMWARE: u8 = 4;
 const FIRMWARE_FETCH: u8 = 5;
 const SETTINGS: u8 = 6;
+const POWER_TIMES: u8 = 7;
 const WELCOME: u8 = 0;
 const REJECTED: u8 = 1;
 const OFFER: u8 = 2;
@@ -80,6 +81,19 @@ pub enum Request<'a> {
     FirmwareFetch { digest: [u8; 32], offset: u32 },
     /// After a `Welcome` that names settings the display does not hold: send them. Answered with `Settings`.
     Settings,
+    /// After `Welcome { Known }`: when this display's power last changed. Answered with `Ack`. A relay that does not
+    /// know the request refuses it, which changes nothing.
+    PowerTimes(PowerTimes),
+}
+
+/// When a display's power last changed, in UTC seconds by its own clock. A time is absent when it is unknown, such as
+/// after a change the display did not see or while its clock was not set.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct PowerTimes {
+    /// Since when it runs on battery. Absent on external power.
+    pub battery_since: Option<u64>,
+    /// When the battery was first full after external power last came. Kept on battery power.
+    pub full: Option<u64>,
 }
 
 /// A display's identity, capabilities and state, sent at every check-in.
@@ -421,6 +435,18 @@ pub fn encode_request(request: &Request<'_>) -> Result<Vec<u8>, Error> {
             varint((*offset).into(), emit);
         }
         Request::Settings => emit(&[SETTINGS]),
+        Request::PowerTimes(times) => {
+            emit(&[POWER_TIMES]);
+            for time in [times.battery_since, times.full] {
+                match time {
+                    None => emit(&[0]),
+                    Some(utc) => {
+                        emit(&[1]);
+                        varint(utc, emit);
+                    }
+                }
+            }
+        }
     }
     finish(output)
 }
@@ -614,6 +640,13 @@ pub fn decode_request(bytes: &[u8]) -> Result<Request<'_>, Error> {
         STORED => Request::Stored(r.frame_state()?),
         FIRMWARE => Request::Firmware,
         SETTINGS => Request::Settings,
+        POWER_TIMES => {
+            let mut time = || Ok(if r.present()? { Some(r.varint()?) } else { None });
+            Request::PowerTimes(PowerTimes {
+                battery_since: time()?,
+                full: time()?,
+            })
+        }
         FIRMWARE_FETCH => {
             let (digest, rest) = r.0.split_first_chunk().ok_or(Error::Truncated)?;
             r.0 = rest;

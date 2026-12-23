@@ -3,9 +3,9 @@
 use hopaganda_proto::{
     DeviceId, Error,
     link::{
-        Features, FirmwareOffer, FrameOffer, FrameState, Hello, LINK_VERSION, MAX_CHUNK_BYTES, Power, Reject, Request,
-        Response, SettingsOffer, SettingsState, Start, Status, advertisement, decode_request, decode_response,
-        encode_request, encode_response, parse_advertisement,
+        Features, FirmwareOffer, FrameOffer, FrameState, Hello, LINK_VERSION, MAX_CHUNK_BYTES, Power, PowerTimes,
+        Reject, Request, Response, SettingsOffer, SettingsState, Start, Status, advertisement, decode_request,
+        decode_response, encode_request, encode_response, parse_advertisement,
     },
 };
 
@@ -624,6 +624,22 @@ fn settings_messages_round_trip() {
     assert_eq!(encode_request(&Request::Settings).unwrap(), hex("01 06"));
     assert_eq!(decode_request(&hex("01 06")), Ok(Request::Settings));
     assert_eq!(decode_request(&hex("01 06 00")), Err(Error::TrailingBytes));
+
+    let times = |battery_since, full| Request::PowerTimes(PowerTimes { battery_since, full });
+    for (request, bytes) in [
+        (
+            times(Some(1796063820), Some(1796038800)),
+            "01 07 01 cc 84 b7 d8 06 01 90 c1 b5 d8 06",
+        ),
+        (times(None, Some(1796038800)), "01 07 00 01 90 c1 b5 d8 06"),
+        (times(None, None), "01 07 00 00"),
+    ] {
+        assert_eq!(encode_request(&request).unwrap(), hex(bytes));
+        assert_eq!(decode_request(&hex(bytes)), Ok(request));
+    }
+    assert_eq!(decode_request(&hex("01 07 00")), Err(Error::Truncated));
+    assert_eq!(decode_request(&hex("01 07 00 00 00")), Err(Error::TrailingBytes));
+
     let record = hex("09 01 00");
     let response = Response::Settings(&record);
     assert_eq!(encode_response(&response).unwrap(), hex("01 08 03 09 01 00"));

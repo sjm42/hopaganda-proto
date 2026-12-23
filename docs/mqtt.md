@@ -236,8 +236,12 @@ managed features; `remote-pairing` means the relay takes `pair` commands.
 `relay/R/display/D/status`:
 
 ```json
-{"v":1,"relay":"0a1b2c3d4e5f","display":"1a2b3c4d5e6f","observed_ms":1797724810000,"model":"E1002","firmware":"1.2.0","power":"battery","battery_mv":3987,"rssi_dbm":-70,"settings":{"offered":"2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae","held":"2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae","local":0,"managed":true},"content":{"stored":1797724700000,"applied":1797724700000}}
+{"v":1,"relay":"0a1b2c3d4e5f","display":"1a2b3c4d5e6f","observed_ms":1797724810000,"model":"E1002","firmware":"1.2.0","power":"battery","battery_mv":3987,"battery_since_ms":1796063820000,"full_ms":1796038800000,"rssi_dbm":-70,"settings":{"offered":"2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae","held":"2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae","local":0,"managed":true},"content":{"stored":1797724700000,"applied":1797724700000}}
 ```
+
+`battery_since_ms` and `full_ms` say since when the display runs on battery, and when the battery was first full after
+external power last came. They are left out when unknown, and `battery_since_ms` on external power. Politburo before 2.2
+refuses a status with either field, so update it before relays and displays.
 
 ## Topics
 
