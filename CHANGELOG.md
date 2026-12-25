@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.4.0 (2026-12-25)
+
+- Display imports, pairing requests and retained approvals can carry a BLE bond mark. A replacement bond needs its
+  own approval. Update Politburo first, then bridges, then remote relays.
+- Document the eight persistent remote enrollments allowed per bridge. Revocation frees a slot, and restoring a
+  revoked identity requires direct enrollment and fresh operator approval.
+
 ## 2.3.0 (2026-12-23)
 
 - `LinkStatus` carries both directions of a LoRa link: `remote_rssi_dbm` and `remote_snr_quarters` say how the remote

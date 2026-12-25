@@ -44,6 +44,9 @@ Outside an open window the relay disconnects any peer it has no association for,
 already has a relay does not enroll. Moving a display needs a physical reset first, which also deletes its bond. A reset
 display that enrolls again with the same relay replaces its old association and bond, whatever address it now uses.
 Only a new pairing inside the window counts as enrollment; encryption restored from an existing bond never does.
+In managed mode the new association requires central approval of its own bond, even when it reports the same display
+ID and address as before. The relay checks the local bond key before serving an existing association. The display's
+BLE request and response format stays the same.
 
 ## Check-in
 
@@ -54,7 +57,7 @@ not encrypted and authenticated is abandoned. The display sends `Hello` and read
 |---|---|
 | `Welcome { Known }` | Normal check-in. Continue with `Sync`, below. |
 | `Welcome { Removed }` | The relay operator removed the display. Forget the relay, the bond and the stored frame, and show the unpaired screen. |
-| `Rejected(Unknown)` | The relay has a bond but no association. Keep pixels and association, report in diagnostics. |
+| `Rejected(Unknown)` | The relay has no association for this bond. Keep pixels and association, report in diagnostics. |
 | No relay, failed encryption | Keep everything and retry at the next interval. Never forget a relay on an unauthenticated signal. |
 
 The relay identifies the display by its bonded identity address and checks that `Hello.display` matches the association

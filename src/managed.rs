@@ -367,6 +367,9 @@ fn host(s: &str) -> bool {
 #[serde(deny_unknown_fields)]
 pub struct DisplayImport {
     pub display: DeviceId,
+    /// The relay's mark for the current BLE bond. Absent for legacy associations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bond: Option<PairingMark>,
     /// The display's name on the relay; empty for its default name.
     #[serde(default)]
     pub name: String,
@@ -536,6 +539,9 @@ impl Validate for Credentials {
 #[serde(deny_unknown_fields)]
 pub struct PairingRequest {
     pub display: DeviceId,
+    /// The relay's mark for the current BLE bond. Absent for legacy associations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bond: Option<PairingMark>,
     pub model: String,
     pub firmware: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -578,18 +584,28 @@ impl Validate for PairingReply {
 #[serde(deny_unknown_fields)]
 pub struct RemoteLink {
     pub relay: DeviceId,
-    /// Tells one pairing of the two relays from the next: 16 hex digits derived from their shared key, which it does
-    /// not reveal. A remote relay that was removed centrally comes back only with a new pairing.
+    /// Tells one pairing of the two relays from the next: 16 hex digits derived from their shared key.
     pub pairing: PairingMark,
 }
 
-/// See [`RemoteLink::pairing`].
+/// An opaque 8-byte pairing identifier, encoded as lowercase hexadecimal.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PairingMark(pub [u8; 8]);
 
 impl fmt::Display for PairingMark {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0.iter().try_for_each(|b| write!(f, "{b:02x}"))
+    }
+}
+
+impl core::str::FromStr for PairingMark {
+    type Err = Error;
+
+    fn from_str(text: &str) -> Result<Self, Error> {
+        check(text.len() == 16 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))?;
+        u64::from_str_radix(text, 16)
+            .map(|value| Self(value.to_be_bytes()))
+            .map_err(|_| Error::InvalidSetting)
     }
 }
 
@@ -602,11 +618,7 @@ impl Serialize for PairingMark {
 impl<'de> Deserialize<'de> for PairingMark {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let text = String::deserialize(d)?;
-        let hex = text.len() == 16 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
-        match u64::from_str_radix(&text, 16) {
-            Ok(value) if hex => Ok(PairingMark(value.to_be_bytes())),
-            _ => Err(serde::de::Error::custom("pairing mark")),
-        }
+        text.parse().map_err(|_| serde::de::Error::custom("pairing mark"))
     }
 }
 
@@ -913,6 +925,9 @@ impl RelayConfig {
 #[serde(deny_unknown_fields)]
 pub struct ApprovedDisplay {
     pub display: DeviceId,
+    /// The BLE bond Politburo approved. Absent for legacy associations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bond: Option<PairingMark>,
     /// Hostname-style name; empty for the display's default name.
     #[serde(default)]
     pub name: String,

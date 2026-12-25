@@ -125,6 +125,11 @@ such record must fit the BLE link after filling absent fields with display defau
 checks the exact completed record, and config validation checks it with a maximum-length name.
 [BLE settings](link.md#display-settings)
 
+Each approved display in `relay/R/displays` carries the `bond` mark from its pairing request, when present. A relay
+grants content and settings only to the matching ID and bond. Records and already bound displays from before this
+field use no mark. Upgrade Politburo first, then bridges, then their remote relays, before pairing displays with the
+updated firmware. An older reader rejects a record containing the new field.
+
 ### Availability
 
 `relay/R/availability` is the bare ASCII `online` or `offline`, with no quotes, whitespace or terminator.
