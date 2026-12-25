@@ -140,10 +140,10 @@ BLE displays as before.
   or, without one, over a [Service Wi-Fi](mqtt.md#remote-relays) during a visit.
 - **A relay has one way to Politburo.** One enrolled by itself cannot be paired as a remote relay. A remote relay that
   gets a connection of its own is unpaired first and then enrolls as usual.
-- **Removal.** Revoking it in Politburo leaves its content and locks in place; it can return only after both relays are
-  paired anew with another key. Ending the pairing at the remote relay, or decommissioning it there, returns it to local
-  control. Ending it at the bridge leaves the remote relay managed but unreachable. It can then be paired with another
-  bridge and keeps its place in Politburo.
+- **Removal.** Revoking it in Politburo leaves its content and locks in place. Restoring the revoked identity requires
+  direct Wi-Fi enrollment and operator approval. Ending the pairing at the remote relay, or decommissioning it there,
+  returns it to local control. Ending it at the bridge leaves an enrolled remote relay managed but unreachable. It can
+  then be paired with another bridge and keeps its place in Politburo.
 - **The bridge's fate.** While the bridge is offline or revoked, its remote relays show their last content. When it is
   decommissioned, it takes them along at the next exchange and passes its own content on to them.
 

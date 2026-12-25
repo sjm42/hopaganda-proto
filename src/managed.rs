@@ -631,7 +631,7 @@ pub enum RemoteState {
     Unknown,
     /// Enrolled through this bridge, which carries its topics.
     Enrolled,
-    /// Removed by the despot. Pairing the two relays again enrolls it anew.
+    /// Revoked by the despot. Restoring this identity requires a direct, approved enrollment.
     Removed,
     /// Enrolled on its own or through another bridge. The despot removes that enrollment first.
     Elsewhere,

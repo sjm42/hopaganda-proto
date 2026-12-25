@@ -135,10 +135,11 @@ HMAC-SHA-256 of `mark` under their shared key.
 |---|---|---|
 | `unknown` | Not enrolled | Asks the relay for its details and sends them to `remotes/enroll` |
 | `enrolled` | Enrolled through this bridge | Carries its [topics](mqtt.md#remote-relays) and submits its displays |
-| `removed` | The despot revoked it | Tells the relay, which keeps its content and stays locked. A new pairing makes it `unknown` |
+| `removed` | The despot revoked it | Tells the relay, which keeps its content and stays locked. Restoring the identity requires direct enrollment and operator approval |
 | `elsewhere` | Enrolled by itself, or through another bridge that still has it paired | Leaves it alone |
 
-A bridge that is enrolled vouches for its remote relays, so `remotes/enroll` needs neither the window nor the despot.
+A bridge that is enrolled vouches for its remote relays, so `remotes/enroll` needs neither the window nor the despot
+for a previously unknown relay.
 The details carry the relay's local values for import. They never carry Wi-Fi profiles: those stay on the relay, and
 its config says `"wifi_local":true`. The reply is the relay's state, `enrolled` when all went well; a repeat changes
 nothing.
