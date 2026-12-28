@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.4.1 (2026-12-27)
+
+- Dependency updates.
+
 ## 2.4.0 (2026-12-25)
 
 - Display imports, pairing requests and retained approvals can carry a BLE bond mark. A replacement bond needs its
