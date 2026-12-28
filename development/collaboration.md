@@ -27,6 +27,12 @@ The protocol owner coordinates changes to serialized data, topic conventions and
 
 Inspect status before edits. Preserve others' work. Stage only intentional paths and review the staged diff for private files. Local commits may follow verification in an authorized implementation task. Never push, tag releases or rewrite history without explicit direction. Do not commit installation information, original planning conversations, logs, live exports, captures, signing material or company branding. Use fictional examples. Keep small experiments isolated, record useful results and remove throwaways.
 
+## Versions
+
+Each component has its own version. If nothing but its dependencies changed, raise the patch number (0.0.1), not the
+minor one (0.1.0): 2.5.0 becomes 2.5.1. That includes a new version of a sibling repository. Add a "Dependency updates."
+entry to its `CHANGELOG.md`. Bump versions only when the operator asks for it.
+
 ## Copyable prompts
 
 ### Familiarize
